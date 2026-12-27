@@ -61,7 +61,8 @@ public final class AppStore {
 
         do {
             let stub = ProcessInfo.processInfo.environment["CHAKA_STUB"] == "1"
-            let info = try await daemonManager.ensureRunning(stub: stub)
+            let socketTransport = transport as? DaemonSocketTransport
+            let info = try await daemonManager.ensureRunning(transport: socketTransport, stub: stub)
             self.versionInfo = info
             self.state = try await transport.fetchState()
             startPolling()
@@ -137,7 +138,36 @@ public final class AppStore {
 
     public func setTunnelMode(_ tunnelMode: TunnelMode) async {
         await runAction {
+            if tunnelMode == .tun && !(self.state?.isTunPrivileged ?? false) {
+                guard let sockTransport = self.transport as? DaemonSocketTransport else {
+                    throw RPCError(code: "tun_unavailable", message: "TUN elevation requires the desktop daemon transport")
+                }
+                let info = try await self.daemonManager.installPrivilegedService(transport: sockTransport)
+                self.versionInfo = info
+                self.state = try await self.transport.fetchState()
+            }
             self.state = try await self.transport.setMode(tunnelMode: tunnelMode)
+        }
+    }
+
+    public func installTUNService() async {
+        await runAction {
+            guard let sockTransport = self.transport as? DaemonSocketTransport else { return }
+            let info = try await self.daemonManager.installPrivilegedService(transport: sockTransport)
+            self.versionInfo = info
+            self.state = try await self.transport.fetchState()
+        }
+    }
+
+    public func uninstallTUNService() async {
+        await runAction {
+            guard let sockTransport = self.transport as? DaemonSocketTransport else { return }
+            if self.state?.tunnelMode == .tun {
+                self.state = try await self.transport.setMode(tunnelMode: .systemProxy)
+            }
+            try await self.daemonManager.uninstallPrivilegedService(transport: sockTransport)
+            self.versionInfo = try await self.transport.version()
+            self.state = try await self.transport.fetchState()
         }
     }
 

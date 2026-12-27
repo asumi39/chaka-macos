@@ -368,15 +368,28 @@ struct ChakaSurface: View {
                 let next: TunnelMode = (store.state?.tunnelMode == .tun) ? .systemProxy : .tun
                 Task { await store.setTunnelMode(next) }
             } label: {
-                Text(store.state?.tunnelMode == .tun ? "TUN" : "System")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(store.state?.tunnelMode == .tun ? ChakaTheme.glacier : ChakaTheme.muted)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(Color.white.opacity(0.06)))
+                let isTUN = store.state?.tunnelMode == .tun
+                let isPriv = store.state?.isTunPrivileged ?? false
+                HStack(spacing: 4) {
+                    if !isTUN && !isPriv {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 8.5))
+                    } else if isTUN {
+                        Circle()
+                            .fill(ChakaTheme.glacier)
+                            .frame(width: 5, height: 5)
+                    }
+                    Text(isTUN ? "TUN" : "System")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .foregroundStyle(isTUN ? ChakaTheme.glacier : ChakaTheme.muted)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(isTUN ? ChakaTheme.glacier.opacity(0.14) : Color.white.opacity(0.06)))
+                .overlay(Capsule().strokeBorder(isTUN ? ChakaTheme.glacier.opacity(0.4) : Color.clear, lineWidth: 1))
             }
             .buttonStyle(.plain)
-            .help("Toggle System Proxy / TUN")
+            .help((store.state?.isTunPrivileged ?? false) ? "Toggle System Proxy / TUN" : "Enable TUN (prompts for admin password once)")
             .disabled(store.isBusy)
         }
     }

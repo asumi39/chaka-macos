@@ -144,6 +144,7 @@ public struct StateSnapshot: Codable, Sendable, Equatable {
     public let trayState: TrayState
     public let mode: ProxyMode
     public let tunnelMode: TunnelMode
+    public let tunPrivileged: Bool?
     public let selectedNode: String
     public let account: AccountInfo
     public let groups: [NodeGroup]
@@ -152,6 +153,8 @@ public struct StateSnapshot: Codable, Sendable, Equatable {
     public let systemTailscaleAvailable: Bool
     public let lastError: String?
     public let updatedAtUnix: Int64
+
+    public var isTunPrivileged: Bool { tunPrivileged ?? false }
 
     public var activeTailnet: TailnetProfile? {
         guard let id = activeTailnetId else { return nil }

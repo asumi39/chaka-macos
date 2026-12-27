@@ -147,6 +147,36 @@ struct SettingsSheet: View {
                         Divider().overlay(ChakaTheme.hairline)
 
                         HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("TUN Service")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(ChakaTheme.porcelain)
+                                Text((store.state?.isTunPrivileged ?? false) ? "Installed (Privileged)" : "Required for system-wide TUN")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(ChakaTheme.faint)
+                            }
+                            Spacer()
+                            if store.state?.isTunPrivileged ?? false {
+                                Button("Remove", role: .destructive) {
+                                    Task { await store.uninstallTUNService() }
+                                }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(ChakaTheme.danger)
+                                .disabled(store.isBusy)
+                            } else {
+                                Button("Install") {
+                                    Task { await store.installTUNService() }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(store.isBusy)
+                            }
+                        }
+
+                        Divider().overlay(ChakaTheme.hairline)
+
+                        HStack {
                             Text("Account")
                                 .font(.system(size: 12.5, weight: .medium))
                                 .foregroundStyle(ChakaTheme.porcelain)

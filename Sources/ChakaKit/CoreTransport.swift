@@ -80,11 +80,20 @@ public extension CoreTransport {
 
 /// Phase 1 POSIX Unix domain socket JSON-RPC v1 transport talking to `chaka-daemon`.
 public final class DaemonSocketTransport: CoreTransport, @unchecked Sendable {
-    public let socketPath: String
+    private let pathLock = NSLock()
+    private var _socketPath: String
     public let timeoutSeconds: Int
 
+    public var socketPath: String {
+        pathLock.withLock { _socketPath }
+    }
+
+    public func setSocketPath(_ newPath: String) {
+        pathLock.withLock { _socketPath = newPath }
+    }
+
     public init(socketPath: String = DaemonPaths.socketPath, timeoutSeconds: Int = 20) {
-        self.socketPath = socketPath
+        self._socketPath = socketPath
         self.timeoutSeconds = timeoutSeconds
     }
 
