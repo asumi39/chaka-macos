@@ -12,6 +12,8 @@ public enum BootstrapPhase: Equatable, Sendable {
 @MainActor
 @Observable
 public final class AppStore {
+    private static let languageDefaultsKey = "chaka.language"
+
     public var bootstrapPhase: BootstrapPhase = .loading
     public var state: StateSnapshot?
     public var versionInfo: VersionInfo?
@@ -22,6 +24,11 @@ public final class AppStore {
     public var errorMessage: String?
     public var lastDiag: DiagResult?
     public var settingsTrigger: Int = 0
+    public var language: AppLanguage {
+        didSet {
+            UserDefaults.standard.set(language.rawValue, forKey: Self.languageDefaultsKey)
+        }
+    }
 
     public let transport: any CoreTransport
     private let daemonManager: DaemonManager
@@ -31,18 +38,23 @@ public final class AppStore {
         transport: any CoreTransport = DaemonSocketTransport(),
         daemonManager: DaemonManager = DaemonManager()
     ) {
+        let saved = UserDefaults.standard.string(forKey: Self.languageDefaultsKey)
+        self.language = saved.flatMap(AppLanguage.init(rawValue:)) ?? .system
         self.transport = transport
         self.daemonManager = daemonManager
     }
+
+    public var locale: ResolvedLocale { language.resolve() }
+    public var l10n: L10n { L10n(locale: locale) }
 
     public var trayState: TrayState { state?.trayState ?? .off }
     public var isConnected: Bool { state?.connected ?? false }
     public var isBound: Bool { state?.account.bound ?? false }
 
     public var statusTitle: String {
-        if isBootstrapping && state == nil { return "Connecting" }
-        guard let s = state else { return "Offline" }
-        return s.connected ? "Connected" : "Disconnected"
+        if isBootstrapping && state == nil { return l10n.text(.connecting) }
+        guard let s = state else { return l10n.text(.offline) }
+        return s.connected ? l10n.text(.connected) : l10n.text(.disconnected)
     }
 
     public var activeTailnetName: String? {
@@ -50,8 +62,8 @@ public final class AppStore {
     }
 
     public var activeModeLabel: String {
-        guard let s = state else { return "System Proxy" }
-        return s.tunnelMode == .tun ? "TUN" : "System Proxy"
+        guard let s = state else { return l10n.text(.systemProxy) }
+        return s.tunnelMode == .tun ? l10n.text(.tun) : l10n.text(.systemProxy)
     }
 
     public var activeLineDelay: Int? {
@@ -61,15 +73,19 @@ public final class AppStore {
     }
 
     public var statusSubtitle: String {
-        guard let s = state else { return "Waiting for service" }
+        guard let s = state else { return l10n.text(.waitingForService) }
         if let item = s.selectedNodeItem {
             let prefix = item.flag.isEmpty ? "" : "\(item.flag) "
             return "\(prefix)\(item.displayTitle)"
         }
         if !s.connected {
-            return "Click to connect"
+            return l10n.text(.clickToConnect)
         }
-        return s.selectedNode.isEmpty ? "Protected" : s.selectedNode
+        return s.selectedNode.isEmpty ? l10n.text(.protected) : s.selectedNode
+    }
+
+    public func quotaTotalLabel(_ quota: Quota) -> String {
+        quota.isUnlimited ? l10n.text(.unlimited) : quota.totalLabel
     }
 
     public var visibleError: String? {
@@ -192,7 +208,7 @@ public final class AppStore {
         await runAction {
             if tunnelMode == .tun && !(self.state?.isTunPrivileged ?? false) {
                 guard let sockTransport = self.transport as? DaemonSocketTransport else {
-                    throw RPCError(code: "tun_unavailable", message: "All-app routing requires the desktop service")
+                    throw RPCError(code: "tun_unavailable", message: self.l10n.text(.tunRequiresDesktop))
                 }
                 let info = try await self.daemonManager.installPrivilegedService(transport: sockTransport)
                 self.versionInfo = info

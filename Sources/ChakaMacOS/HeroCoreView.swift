@@ -4,6 +4,7 @@ import SwiftUI
 /// Compact architectural Connection Control Deck (~62pt tall).
 /// Replaces oversized glowing orbs with a flat machined obsidian dial and crisp status hierarchy.
 struct HeroCoreView: View {
+    let l10n: L10n
     let trayState: TrayState
     let title: String
     let subtitle: String
@@ -61,10 +62,10 @@ struct HeroCoreView: View {
                 .disabled(isBusy)
                 .onHover { isDialHovered = $0 }
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isDialHovered)
-                .help(isConnected ? "Disconnect (⌘.)" : "Connect (⌘P)")
-                .accessibilityLabel(isConnected ? "Disconnect" : "Connect")
+                .help(isConnected ? l10n.text(.heroDisconnectHelp) : l10n.text(.heroConnectHelp))
+                .accessibilityLabel(isConnected ? l10n.text(.disconnect) : l10n.text(.connect))
                 .accessibilityValue("\(title). \(subtitle). \(modeLabel)")
-                .accessibilityHint(isConnected ? "Stops proxy protection" : "Starts proxy protection")
+                .accessibilityHint(isConnected ? l10n.text(.heroDisconnectHint) : l10n.text(.heroConnectHint))
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
@@ -105,13 +106,13 @@ struct HeroCoreView: View {
 
                 VStack(alignment: .trailing, spacing: 2) {
                     if let delay = activeDelay, isConnected {
-                        Text(delay > 0 ? "\(delay) ms" : "Timeout")
+                        Text(delay > 0 ? "\(delay) ms" : l10n.text(.timeout))
                             .font(.system(size: 11, weight: .medium).monospacedDigit())
                             .foregroundStyle(ChakaTheme.latencyColor(for: delay))
                     }
 
                     Button(action: action) {
-                        Text(isConnected ? "Disconnect" : "Connect")
+                        Text(isConnected ? l10n.text(.disconnect) : l10n.text(.connect))
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(isConnected ? ChakaTheme.muted : ChakaTheme.porcelain)
                             .padding(.horizontal, 8)

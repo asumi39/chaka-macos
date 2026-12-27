@@ -1,0 +1,721 @@
+import Foundation
+
+/// Resolved UI locale supported across Chaka clients.
+public enum ResolvedLocale: String, CaseIterable, Sendable {
+    case en
+    case zhHans = "zh-Hans"
+    case zhHant = "zh-Hant"
+}
+
+/// User-selectable language preference (persisted locally).
+public enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
+    case system = "system"
+    case en = "en"
+    case zhHans = "zh-Hans"
+    case zhHant = "zh-Hant"
+
+    public var id: String { rawValue }
+
+    /// Resolves the active locale from the user's choice or preferred system languages.
+    public func resolve(preferredLanguages: [String] = Locale.preferredLanguages) -> ResolvedLocale {
+        switch self {
+        case .en: return .en
+        case .zhHans: return .zhHans
+        case .zhHant: return .zhHant
+        case .system:
+            for raw in preferredLanguages {
+                let tag = raw.lowercased().replacingOccurrences(of: "_", with: "-")
+                if tag.hasPrefix("zh-hant")
+                    || tag.hasPrefix("zh-tw")
+                    || tag.hasPrefix("zh-hk")
+                    || tag.hasPrefix("zh-mo") {
+                    return .zhHant
+                }
+                if tag == "zh" || tag.hasPrefix("zh-hans") || tag.hasPrefix("zh-cn") || tag.hasPrefix("zh-sg") || tag.hasPrefix("zh-") {
+                    return .zhHans
+                }
+                if tag == "en" || tag.hasPrefix("en-") {
+                    return .en
+                }
+            }
+            return .en
+        }
+    }
+
+    /// Always renders language names in their own script; "Follow System" follows the active locale.
+    public func nativeLabel(in locale: ResolvedLocale) -> String {
+        switch self {
+        case .system: return L10n(locale: locale).text(.langFollowSystem)
+        case .en: return "English"
+        case .zhHans: return "简体中文"
+        case .zhHant: return "繁體中文"
+        }
+    }
+}
+
+/// Lightweight, reactive trilingual localization bundle with compile-time key safety.
+public struct L10n: Sendable {
+    public let locale: ResolvedLocale
+
+    public init(locale: ResolvedLocale) {
+        self.locale = locale
+    }
+
+    public enum Key: String, CaseIterable, Sendable {
+        // Common actions & states
+        case connect
+        case disconnect
+        case connected
+        case disconnected
+        case connecting
+        case offline
+        case protected
+        case waitingForService
+        case clickToConnect
+        case retry
+        case cancel
+        case add
+        case done
+        case removeEllipsis
+        case remove
+        case enable
+        case off
+        case timeout
+        case unknown
+        case unlimited
+
+        // Top bar & commands
+        case accountA11y
+        case openWindow
+        case openMainWindow
+        case settings
+        case settingsEllipsis
+        case settingsHelp
+        case quitChaka
+        case menuConnection
+        case menuSmartMode
+        case menuGlobalMode
+        case menuRefreshUsage
+        case menuLanguage
+
+        // Bootstrap
+        case startingChaka
+        case couldNotReachService
+
+        // Hero / Control deck
+        case heroConnectHelp
+        case heroDisconnectHelp
+        case heroConnectHint
+        case heroDisconnectHint
+
+        // Quota & 14-day activity
+        case refreshUsage
+        case refreshUsageHelp
+        case monthlyQuotaUsed
+        case thisMonth
+        case expiresPrefix
+        case peakPrefix
+        case noUsageYet
+        case noData
+        case traffic14dA11y
+        case peakDailyUsageA11y
+        case noRecentUsage
+
+        // Tailnet
+        case tailnet
+        case tailnetNoneConnected
+        case addTailnetProfileHelp
+        case addTailnetTitle
+        case systemTailscale
+        case tailnetNeedsAuthHelp
+        case authorizeInBrowser
+        case copyIPFormat
+        case removeTailnetConfirmTitle
+        case removeTailnetConfirmBody
+        case fieldName
+        case fieldNamePlaceholder
+        case fieldHostname
+        case fieldHostnamePlaceholder
+        case fieldAuthKey
+        case fieldAuthKeyPlaceholder
+        case fieldServerURL
+        case fieldServerURLPlaceholder
+        case fieldExitNode
+        case fieldExitNodePlaceholder
+        case acceptSubnetRoutes
+        case invalidServerURL
+
+        // Lines
+        case lines
+        case ping
+        case pingHelp
+        case noLinesAvailable
+        case refreshToSyncLines
+        case enhancedEncryption
+        case encrypted
+        case copyLineName
+
+        // Error strip & footer
+        case dismissError
+        case smart
+        case global
+        case smartModeHelp
+        case globalModeHelp
+        case systemProxy
+        case tun
+        case tunSwitchToSystemHelp
+        case tunSwitchToTunHelp
+        case tunEnableAdminHelp
+        case tunModeActiveA11y
+        case systemModeActiveA11y
+        case tunRequiresDesktop
+
+        // Sign-in
+        case signInSubtitle
+        case signInPlaceholder
+        case paste
+        case pasteHelp
+        case continueAction
+        case signInInviteHint
+
+        // Settings
+        case language
+        case langFollowSystem
+        case connectionCheck
+        case check
+        case checkFailed
+        case direct
+        case copyIP
+        case allAppRouting
+        case active
+        case needsAdminApproval
+        case account
+        case signedOut
+        case signOutEllipsis
+        case signOut
+        case service
+        case details
+        case detailsExpanded
+        case detailsCollapsed
+        case core
+        case mode
+        case protocolLabel
+        case signOutConfirmTitle
+        case signOutConfirmBody
+        case removeTunConfirmTitle
+        case removeTunConfirmBody
+
+        // Regions & protocol subtitles
+        case regionUSDirect
+        case regionJPDirect
+        case regionJPResidential
+        case regionCFRelay
+        case regionOther
+        case subFastUDP
+        case subTLSCamouflage
+        case subCDNRelay
+        case subHTTP3Relay
+        case tagRelay
+        case tagResidential
+    }
+
+    public func text(_ key: Key) -> String {
+        Self.table(for: locale)[key] ?? Self.enTable[key] ?? key.rawValue
+    }
+
+    /// Replaces sequential `%@` placeholders with provided arguments.
+    public func format(_ key: Key, _ args: String...) -> String {
+        var result = text(key)
+        for arg in args {
+            if let range = result.range(of: "%@") {
+                result.replaceSubrange(range, with: arg)
+            }
+        }
+        return result
+    }
+
+    public func groupLabel(id: String, fallback: String) -> String {
+        switch id {
+        case "us_direct": return text(.regionUSDirect)
+        case "jp_direct": return text(.regionJPDirect)
+        case "jp_residential": return text(.regionJPResidential)
+        case "cf_relay": return text(.regionCFRelay)
+        case "other": return text(.regionOther)
+        default: return fallback
+        }
+    }
+
+    public func nodeSubtitle(protocol proto: String?, cleanSubtitle: String) -> String {
+        switch proto?.lowercased() {
+        case "hysteria2": return text(.subFastUDP)
+        case "vless-reality": return text(.subTLSCamouflage)
+        case "vless-grpc": return text(.subCDNRelay)
+        case "vless-xhttp": return text(.subHTTP3Relay)
+        default: return cleanSubtitle
+        }
+    }
+
+    public func compactTag(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        switch raw.lowercased() {
+        case "relay": return text(.tagRelay)
+        case "residential": return text(.tagResidential)
+        default: return raw
+        }
+    }
+
+    public static func table(for locale: ResolvedLocale) -> [Key: String] {
+        switch locale {
+        case .en: return enTable
+        case .zhHans: return zhHansTable
+        case .zhHant: return zhHantTable
+        }
+    }
+
+    // MARK: - English
+
+    static let enTable: [Key: String] = [
+        .connect: "Connect",
+        .disconnect: "Disconnect",
+        .connected: "Connected",
+        .disconnected: "Disconnected",
+        .connecting: "Connecting",
+        .offline: "Offline",
+        .protected: "Protected",
+        .waitingForService: "Waiting for service",
+        .clickToConnect: "Click to connect",
+        .retry: "Retry",
+        .cancel: "Cancel",
+        .add: "Add",
+        .done: "Done",
+        .removeEllipsis: "Remove…",
+        .remove: "Remove",
+        .enable: "Enable",
+        .off: "Off",
+        .timeout: "Timeout",
+        .unknown: "Unknown",
+        .unlimited: "Unlimited",
+
+        .accountA11y: "Account %@",
+        .openWindow: "Open window",
+        .openMainWindow: "Open main window",
+        .settings: "Settings",
+        .settingsEllipsis: "Settings…",
+        .settingsHelp: "Settings (⌘,)",
+        .quitChaka: "Quit Chaka",
+        .menuConnection: "Connection",
+        .menuSmartMode: "Smart Mode",
+        .menuGlobalMode: "Global Mode",
+        .menuRefreshUsage: "Refresh Usage",
+        .menuLanguage: "Language",
+
+        .startingChaka: "Starting Chaka",
+        .couldNotReachService: "Could not reach service",
+
+        .heroConnectHelp: "Connect (⌘P)",
+        .heroDisconnectHelp: "Disconnect (⌘.)",
+        .heroConnectHint: "Starts proxy protection",
+        .heroDisconnectHint: "Stops proxy protection",
+
+        .refreshUsage: "Refresh usage",
+        .refreshUsageHelp: "Refresh usage (⌘R)",
+        .monthlyQuotaUsed: "Monthly quota used",
+        .thisMonth: "This month",
+        .expiresPrefix: "Resets %@",
+        .peakPrefix: "Peak %@",
+        .noUsageYet: "No usage yet",
+        .noData: "No data",
+        .traffic14dA11y: "14-day traffic activity",
+        .peakDailyUsageA11y: "Peak daily usage %@",
+        .noRecentUsage: "No recent usage",
+
+        .tailnet: "Tailnet",
+        .tailnetNoneConnected: "None connected",
+        .addTailnetProfileHelp: "Add a tailnet profile",
+        .addTailnetTitle: "Add Tailnet",
+        .systemTailscale: "System Tailscale",
+        .tailnetNeedsAuthHelp: "Sign-in required — right-click to authorize",
+        .authorizeInBrowser: "Authorize in Browser",
+        .copyIPFormat: "Copy IP (%@)",
+        .removeTailnetConfirmTitle: "Remove “%@”?",
+        .removeTailnetConfirmBody: "This removes the saved tailnet configuration from Chaka.",
+        .fieldName: "Name",
+        .fieldNamePlaceholder: "Home or Work",
+        .fieldHostname: "Hostname",
+        .fieldHostnamePlaceholder: "chaka-mac (optional)",
+        .fieldAuthKey: "Auth key",
+        .fieldAuthKeyPlaceholder: "tskey-auth-... (optional)",
+        .fieldServerURL: "Server URL",
+        .fieldServerURLPlaceholder: "Default or custom URL (optional)",
+        .fieldExitNode: "Exit node",
+        .fieldExitNodePlaceholder: "IP or node name (optional)",
+        .acceptSubnetRoutes: "Accept subnet routes",
+        .invalidServerURL: "Enter a valid server URL (for example https://headscale.example.com).",
+
+        .lines: "Lines",
+        .ping: "Ping",
+        .pingHelp: "Measure latency to all lines",
+        .noLinesAvailable: "No lines available",
+        .refreshToSyncLines: "Refresh your account to sync available lines.",
+        .enhancedEncryption: "Enhanced encryption",
+        .encrypted: "Encrypted",
+        .copyLineName: "Copy Line Name",
+
+        .dismissError: "Dismiss error",
+        .smart: "Smart",
+        .global: "Global",
+        .smartModeHelp: "Route by smart rules (⌘1)",
+        .globalModeHelp: "Route all traffic (⌘2)",
+        .systemProxy: "System",
+        .tun: "TUN",
+        .tunSwitchToSystemHelp: "Switch to System Proxy mode",
+        .tunSwitchToTunHelp: "Switch to all-app TUN mode",
+        .tunEnableAdminHelp: "Enable TUN mode (one-time admin approval)",
+        .tunModeActiveA11y: "TUN mode active",
+        .systemModeActiveA11y: "System Proxy mode active",
+        .tunRequiresDesktop: "All-app routing requires the desktop service",
+
+        .signInSubtitle: "Enter your personal access pass",
+        .signInPlaceholder: "Access pass or personal link",
+        .paste: "Paste",
+        .pasteHelp: "Paste from clipboard",
+        .continueAction: "Continue",
+        .signInInviteHint: "Open your invite page on cdn.asumi.xyz to sign in automatically.",
+
+        .language: "Language",
+        .langFollowSystem: "Follow System",
+        .connectionCheck: "Connection check",
+        .check: "Check",
+        .checkFailed: "Check failed",
+        .direct: "Direct",
+        .copyIP: "Copy IP address",
+        .allAppRouting: "All-app routing",
+        .active: "Active",
+        .needsAdminApproval: "Needs one-time admin approval",
+        .account: "Account",
+        .signedOut: "Signed out",
+        .signOutEllipsis: "Sign Out…",
+        .signOut: "Sign Out",
+        .service: "Service",
+        .details: "Details",
+        .detailsExpanded: "Expanded",
+        .detailsCollapsed: "Collapsed",
+        .core: "Core",
+        .mode: "Mode",
+        .protocolLabel: "Protocol",
+        .signOutConfirmTitle: "Sign out of %@?",
+        .signOutConfirmBody: "You will need your personal access pass to sign back in.",
+        .removeTunConfirmTitle: "Remove all-app routing service?",
+        .removeTunConfirmBody: "Chaka will switch back to System Proxy mode.",
+
+        .regionUSDirect: "United States",
+        .regionJPDirect: "Japan",
+        .regionJPResidential: "Japan Residential",
+        .regionCFRelay: "CDN Relay",
+        .regionOther: "Other",
+        .subFastUDP: "Fast UDP",
+        .subTLSCamouflage: "TLS Camouflage",
+        .subCDNRelay: "CDN Relay",
+        .subHTTP3Relay: "HTTP/3 Relay",
+        .tagRelay: "Relay",
+        .tagResidential: "Residential",
+    ]
+
+    // MARK: - Simplified Chinese
+
+    static let zhHansTable: [Key: String] = [
+        .connect: "连接",
+        .disconnect: "断开",
+        .connected: "已连接",
+        .disconnected: "未连接",
+        .connecting: "正在连接",
+        .offline: "离线",
+        .protected: "已保护",
+        .waitingForService: "正在等待服务",
+        .clickToConnect: "点击连接",
+        .retry: "重试",
+        .cancel: "取消",
+        .add: "添加",
+        .done: "完成",
+        .removeEllipsis: "移除…",
+        .remove: "移除",
+        .enable: "启用",
+        .off: "关闭",
+        .timeout: "超时",
+        .unknown: "未知",
+        .unlimited: "不限额",
+
+        .accountA11y: "账号 %@",
+        .openWindow: "打开窗口",
+        .openMainWindow: "打开主窗口",
+        .settings: "设置",
+        .settingsEllipsis: "设置…",
+        .settingsHelp: "设置 (⌘,)",
+        .quitChaka: "退出 Chaka",
+        .menuConnection: "连接",
+        .menuSmartMode: "智能模式",
+        .menuGlobalMode: "全局模式",
+        .menuRefreshUsage: "刷新用量",
+        .menuLanguage: "语言",
+
+        .startingChaka: "正在启动 Chaka",
+        .couldNotReachService: "无法连接后台服务",
+
+        .heroConnectHelp: "连接 (⌘P)",
+        .heroDisconnectHelp: "断开 (⌘.)",
+        .heroConnectHint: "开启代理保护",
+        .heroDisconnectHint: "停止代理保护",
+
+        .refreshUsage: "刷新用量",
+        .refreshUsageHelp: "刷新用量 (⌘R)",
+        .monthlyQuotaUsed: "本月已用流量",
+        .thisMonth: "本月",
+        .expiresPrefix: "到期 %@",
+        .peakPrefix: "峰值 %@",
+        .noUsageYet: "暂无用量",
+        .noData: "暂无数据",
+        .traffic14dA11y: "近 14 天流量趋势",
+        .peakDailyUsageA11y: "单日峰值 %@",
+        .noRecentUsage: "近期无流量",
+
+        .tailnet: "Tailnet",
+        .tailnetNoneConnected: "未连接",
+        .addTailnetProfileHelp: "添加 Tailnet 配置",
+        .addTailnetTitle: "添加 Tailnet",
+        .systemTailscale: "系统 Tailscale",
+        .tailnetNeedsAuthHelp: "需要授权登录，右键点击打开浏览器",
+        .authorizeInBrowser: "在浏览器中授权",
+        .copyIPFormat: "复制 IP (%@)",
+        .removeTailnetConfirmTitle: "移除「%@」？",
+        .removeTailnetConfirmBody: "这将从 Chaka 中删除已保存的 Tailnet 配置。",
+        .fieldName: "名称",
+        .fieldNamePlaceholder: "家里或公司",
+        .fieldHostname: "主机名",
+        .fieldHostnamePlaceholder: "chaka-mac（可选）",
+        .fieldAuthKey: "授权密钥",
+        .fieldAuthKeyPlaceholder: "tskey-auth-...（可选）",
+        .fieldServerURL: "服务器地址",
+        .fieldServerURLPlaceholder: "默认或自定义地址（可选）",
+        .fieldExitNode: "出口节点",
+        .fieldExitNodePlaceholder: "IP 或节点名（可选）",
+        .acceptSubnetRoutes: "接收子网路由",
+        .invalidServerURL: "请输入有效的服务器地址（例如 https://headscale.example.com）。",
+
+        .lines: "线路",
+        .ping: "测速",
+        .pingHelp: "测量所有线路延迟",
+        .noLinesAvailable: "暂无可用线路",
+        .refreshToSyncLines: "请刷新账号以同步可用线路。",
+        .enhancedEncryption: "增强加密",
+        .encrypted: "已加密",
+        .copyLineName: "复制线路名称",
+
+        .dismissError: "关闭错误提示",
+        .smart: "智能",
+        .global: "全局",
+        .smartModeHelp: "按规则智能分流 (⌘1)",
+        .globalModeHelp: "全部流量走代理 (⌘2)",
+        .systemProxy: "系统",
+        .tun: "TUN",
+        .tunSwitchToSystemHelp: "切换到系统代理模式",
+        .tunSwitchToTunHelp: "切换到全局应用 TUN 模式",
+        .tunEnableAdminHelp: "启用 TUN 模式（需一次管理员授权）",
+        .tunModeActiveA11y: "当前为 TUN 模式",
+        .systemModeActiveA11y: "当前为系统代理模式",
+        .tunRequiresDesktop: "全局应用接管需要桌面后台服务",
+
+        .signInSubtitle: "输入你的专属访问凭证",
+        .signInPlaceholder: "访问凭证或专属链接",
+        .paste: "粘贴",
+        .pasteHelp: "从剪贴板粘贴",
+        .continueAction: "继续",
+        .signInInviteHint: "在 cdn.asumi.xyz 邀请页点击一键登录即可自动绑定。",
+
+        .language: "语言",
+        .langFollowSystem: "跟随系统",
+        .connectionCheck: "连通性检测",
+        .check: "检测",
+        .checkFailed: "检测失败",
+        .direct: "直连",
+        .copyIP: "复制 IP 地址",
+        .allAppRouting: "全局应用接管",
+        .active: "已启用",
+        .needsAdminApproval: "需要一次管理员授权",
+        .account: "账号",
+        .signedOut: "未登录",
+        .signOutEllipsis: "退出登录…",
+        .signOut: "退出登录",
+        .service: "服务",
+        .details: "详情",
+        .detailsExpanded: "已展开",
+        .detailsCollapsed: "已收起",
+        .core: "内核",
+        .mode: "模式",
+        .protocolLabel: "协议",
+        .signOutConfirmTitle: "退出账号 %@？",
+        .signOutConfirmBody: "重新登录需要你的专属访问凭证。",
+        .removeTunConfirmTitle: "移除全局应用接管服务？",
+        .removeTunConfirmBody: "Chaka 将切回系统代理模式。",
+
+        .regionUSDirect: "美国",
+        .regionJPDirect: "日本",
+        .regionJPResidential: "日本家宽",
+        .regionCFRelay: "CDN 中转",
+        .regionOther: "其他",
+        .subFastUDP: "高速 UDP",
+        .subTLSCamouflage: "TLS 伪装",
+        .subCDNRelay: "CDN 中转",
+        .subHTTP3Relay: "HTTP/3 中转",
+        .tagRelay: "中转",
+        .tagResidential: "家宽",
+    ]
+
+    // MARK: - Traditional Chinese
+
+    static let zhHantTable: [Key: String] = [
+        .connect: "連線",
+        .disconnect: "中斷",
+        .connected: "已連線",
+        .disconnected: "未連線",
+        .connecting: "正在連線",
+        .offline: "離線",
+        .protected: "已保護",
+        .waitingForService: "正在等待服務",
+        .clickToConnect: "點擊連線",
+        .retry: "重試",
+        .cancel: "取消",
+        .add: "新增",
+        .done: "完成",
+        .removeEllipsis: "移除…",
+        .remove: "移除",
+        .enable: "啟用",
+        .off: "關閉",
+        .timeout: "逾時",
+        .unknown: "未知",
+        .unlimited: "無限額",
+
+        .accountA11y: "帳號 %@",
+        .openWindow: "開啟視窗",
+        .openMainWindow: "開啟主視窗",
+        .settings: "設定",
+        .settingsEllipsis: "設定…",
+        .settingsHelp: "設定 (⌘,)",
+        .quitChaka: "結束 Chaka",
+        .menuConnection: "連線",
+        .menuSmartMode: "智慧模式",
+        .menuGlobalMode: "全域模式",
+        .menuRefreshUsage: "重新整理用量",
+        .menuLanguage: "語言",
+
+        .startingChaka: "正在啟動 Chaka",
+        .couldNotReachService: "無法連線後台服務",
+
+        .heroConnectHelp: "連線 (⌘P)",
+        .heroDisconnectHelp: "中斷 (⌘.)",
+        .heroConnectHint: "開啟代理保護",
+        .heroDisconnectHint: "停止代理保護",
+
+        .refreshUsage: "重新整理用量",
+        .refreshUsageHelp: "重新整理用量 (⌘R)",
+        .monthlyQuotaUsed: "本月已用流量",
+        .thisMonth: "本月",
+        .expiresPrefix: "到期 %@",
+        .peakPrefix: "峰值 %@",
+        .noUsageYet: "暫無用量",
+        .noData: "暫無資料",
+        .traffic14dA11y: "近 14 天流量趨勢",
+        .peakDailyUsageA11y: "單日峰值 %@",
+        .noRecentUsage: "近期無流量",
+
+        .tailnet: "Tailnet",
+        .tailnetNoneConnected: "未連線",
+        .addTailnetProfileHelp: "新增 Tailnet 設定",
+        .addTailnetTitle: "新增 Tailnet",
+        .systemTailscale: "系統 Tailscale",
+        .tailnetNeedsAuthHelp: "需要授權登入，右鍵點擊開啟瀏覽器",
+        .authorizeInBrowser: "在瀏覽器中授權",
+        .copyIPFormat: "複製 IP (%@)",
+        .removeTailnetConfirmTitle: "移除「%@」？",
+        .removeTailnetConfirmBody: "這將從 Chaka 中刪除已儲存的 Tailnet 設定。",
+        .fieldName: "名稱",
+        .fieldNamePlaceholder: "家裡或公司",
+        .fieldHostname: "主機名稱",
+        .fieldHostnamePlaceholder: "chaka-mac（選填）",
+        .fieldAuthKey: "授權金鑰",
+        .fieldAuthKeyPlaceholder: "tskey-auth-...（選填）",
+        .fieldServerURL: "伺服器網址",
+        .fieldServerURLPlaceholder: "預設或自訂網址（選填）",
+        .fieldExitNode: "出口節點",
+        .fieldExitNodePlaceholder: "IP 或節點名稱（選填）",
+        .acceptSubnetRoutes: "接受子網路路由",
+        .invalidServerURL: "請輸入有效的伺服器網址（例如 https://headscale.example.com）。",
+
+        .lines: "線路",
+        .ping: "測速",
+        .pingHelp: "測量所有線路延遲",
+        .noLinesAvailable: "暫無可用線路",
+        .refreshToSyncLines: "請重新整理帳號以同步可用線路。",
+        .enhancedEncryption: "增強加密",
+        .encrypted: "已加密",
+        .copyLineName: "複製線路名稱",
+
+        .dismissError: "關閉錯誤提示",
+        .smart: "智慧",
+        .global: "全域",
+        .smartModeHelp: "依規則智慧分流 (⌘1)",
+        .globalModeHelp: "全部流量走代理 (⌘2)",
+        .systemProxy: "系統",
+        .tun: "TUN",
+        .tunSwitchToSystemHelp: "切換至系統代理模式",
+        .tunSwitchToTunHelp: "切換至全域應用 TUN 模式",
+        .tunEnableAdminHelp: "啟用 TUN 模式（需一次管理員授權）",
+        .tunModeActiveA11y: "目前為 TUN 模式",
+        .systemModeActiveA11y: "目前為系統代理模式",
+        .tunRequiresDesktop: "全域應用接管需要桌面後台服務",
+
+        .signInSubtitle: "輸入你的專屬存取憑證",
+        .signInPlaceholder: "存取憑證或專屬連結",
+        .paste: "貼上",
+        .pasteHelp: "從剪貼簿貼上",
+        .continueAction: "繼續",
+        .signInInviteHint: "在 cdn.asumi.xyz 邀請頁點擊一鍵登入即可自動綁定。",
+
+        .language: "語言",
+        .langFollowSystem: "跟隨系統",
+        .connectionCheck: "連線檢測",
+        .check: "檢測",
+        .checkFailed: "檢測失敗",
+        .direct: "直連",
+        .copyIP: "複製 IP 位址",
+        .allAppRouting: "全域應用接管",
+        .active: "已啟用",
+        .needsAdminApproval: "需要一次管理員授權",
+        .account: "帳號",
+        .signedOut: "未登入",
+        .signOutEllipsis: "登出…",
+        .signOut: "登出",
+        .service: "服務",
+        .details: "詳情",
+        .detailsExpanded: "已展開",
+        .detailsCollapsed: "已收起",
+        .core: "核心",
+        .mode: "模式",
+        .protocolLabel: "協定",
+        .signOutConfirmTitle: "登出帳號 %@？",
+        .signOutConfirmBody: "重新登入需要你的專屬存取憑證。",
+        .removeTunConfirmTitle: "移除全域應用接管服務？",
+        .removeTunConfirmBody: "Chaka 將切回系統代理模式。",
+
+        .regionUSDirect: "美國",
+        .regionJPDirect: "日本",
+        .regionJPResidential: "日本家寬",
+        .regionCFRelay: "CDN 中轉",
+        .regionOther: "其他",
+        .subFastUDP: "高速 UDP",
+        .subTLSCamouflage: "TLS 偽裝",
+        .subCDNRelay: "CDN 中轉",
+        .subHTTP3Relay: "HTTP/3 中轉",
+        .tagRelay: "中轉",
+        .tagResidential: "家寬",
+    ]
+}

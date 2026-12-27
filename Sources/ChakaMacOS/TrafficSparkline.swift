@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Quiet, data-honest monthly quota card with a flat solid bar and scaled 14-day column strip.
 struct TrafficSparklineCard: View {
+    let l10n: L10n
     let account: AccountInfo
     let isBusy: Bool
     let onRefresh: () -> Void
@@ -12,6 +13,7 @@ struct TrafficSparklineCard: View {
     var body: some View {
         let q = account.quota
         let series = account.dailyTraffic ?? []
+        let totalLabel = q.isUnlimited ? l10n.text(.unlimited) : q.totalLabel
         let barColor: Color = q.isOverQuota
             ? ChakaTheme.danger
             : (q.fraction >= 0.85 ? ChakaTheme.warning : ChakaTheme.cobalt)
@@ -24,7 +26,7 @@ struct TrafficSparklineCard: View {
                         .font(.system(size: 15, weight: .semibold).monospacedDigit())
                         .foregroundStyle(q.isOverQuota ? ChakaTheme.danger : ChakaTheme.porcelain)
 
-                    Text("/ \(q.totalLabel)")
+                    Text("/ \(totalLabel)")
                         .font(.system(size: 12).monospacedDigit())
                         .foregroundStyle(ChakaTheme.muted)
 
@@ -36,12 +38,12 @@ struct TrafficSparklineCard: View {
                             .foregroundStyle(q.isOverQuota ? ChakaTheme.danger : ChakaTheme.faint)
                     }
 
-                    Button("Refresh usage", systemImage: "arrow.clockwise", action: onRefresh)
+                    Button(l10n.text(.refreshUsage), systemImage: "arrow.clockwise", action: onRefresh)
                         .labelStyle(.iconOnly)
                         .font(.system(size: 11, weight: .medium))
                         .buttonStyle(ChakaIconButtonStyle(size: 22))
                         .disabled(isBusy)
-                        .help("Refresh usage (⌘R)")
+                        .help(l10n.text(.refreshUsageHelp))
                 }
 
                 // Flat solid progress bar (zero width when usedBytes == 0, no GeometryReader)
@@ -56,12 +58,13 @@ struct TrafficSparklineCard: View {
                         }
                         .clipShape(Capsule())
                         .accessibilityElement()
-                        .accessibilityLabel("Monthly quota used")
-                        .accessibilityValue("\(q.percentLabel), \(q.usedLabel) of \(q.totalLabel)")
+                        .accessibilityLabel(l10n.text(.monthlyQuotaUsed))
+                        .accessibilityValue("\(q.percentLabel), \(q.usedLabel) / \(totalLabel)")
                 }
 
                 // Honest 14-day activity columns with visible baseline & peak scale
                 DailyActivityStrip(
+                    l10n: l10n,
                     points: series,
                     expiry: account.expiresAt,
                     tint: q.isOverQuota ? ChakaTheme.danger : ChakaTheme.cobalt,
@@ -74,6 +77,7 @@ struct TrafficSparklineCard: View {
 }
 
 private struct DailyActivityStrip: View {
+    let l10n: L10n
     let points: [DailyTrafficPoint]
     let expiry: String?
     let tint: Color
@@ -127,8 +131,12 @@ private struct DailyActivityStrip: View {
             }
             .frame(height: 14)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("14-day traffic activity")
-            .accessibilityValue(peak > 0 ? "Peak daily usage \(ByteFormat.human(peak))" : "No recent usage")
+            .accessibilityLabel(l10n.text(.traffic14dA11y))
+            .accessibilityValue(
+                peak > 0
+                    ? l10n.format(.peakDailyUsageA11y, ByteFormat.human(peak))
+                    : l10n.text(.noRecentUsage)
+            )
 
             HStack {
                 Text(leftCaption(slots: slots))
@@ -138,7 +146,7 @@ private struct DailyActivityStrip: View {
 
                 Spacer()
 
-                Text(peak > 0 ? "Peak \(ByteFormat.human(peak))" : "No usage yet")
+                Text(peak > 0 ? l10n.format(.peakPrefix, ByteFormat.human(peak)) : l10n.text(.noUsageYet))
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(ChakaTheme.faint)
                     .lineLimit(1)
@@ -161,12 +169,12 @@ private struct DailyActivityStrip: View {
                 let shortDay = shortDateLabel(point.day)
                 return "\(shortDay)  \(ByteFormat.human(point.totalBytes))"
             }
-            return "No data"
+            return l10n.text(.noData)
         }
         if let expiry, !expiry.isEmpty {
-            return "Resets \(expiry)"
+            return l10n.format(.expiresPrefix, expiry)
         }
-        return "This month"
+        return l10n.text(.thisMonth)
     }
 
     private func shortDateLabel(_ raw: String) -> String {

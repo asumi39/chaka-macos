@@ -14,6 +14,8 @@ struct ChakaSurface: View {
     @State private var showSettings = false
     @State private var tailnetToRemove: TailnetProfile? = nil
 
+    private var l10n: L10n { store.l10n }
+
     var body: some View {
         ZStack {
             ChakaBackdrop()
@@ -49,24 +51,24 @@ struct ChakaSurface: View {
             SettingsSheet(store: store, isPopover: isPopover)
         }
         .confirmationDialog(
-            "Remove “\(tailnetToRemove?.name ?? "")”?",
+            l10n.format(.removeTailnetConfirmTitle, tailnetToRemove?.name ?? ""),
             isPresented: Binding(
                 get: { tailnetToRemove != nil },
                 set: { if !$0 { tailnetToRemove = nil } }
             ),
             titleVisibility: .visible
         ) {
-            Button("Remove", role: .destructive) {
+            Button(l10n.text(.remove), role: .destructive) {
                 if let target = tailnetToRemove {
                     tailnetToRemove = nil
                     Task { await store.removeTailnet(id: target.id) }
                 }
             }
-            Button("Cancel", role: .cancel) {
+            Button(l10n.text(.cancel), role: .cancel) {
                 tailnetToRemove = nil
             }
         } message: {
-            Text("This removes the saved tailnet configuration from Chaka.")
+            Text(l10n.text(.removeTailnetConfirmBody))
         }
     }
 
@@ -95,7 +97,7 @@ struct ChakaSurface: View {
             ProgressView()
                 .controlSize(.small)
                 .tint(ChakaTheme.muted)
-            Text("Starting Chaka")
+            Text(l10n.text(.startingChaka))
                 .font(.system(size: 12))
                 .foregroundStyle(ChakaTheme.muted)
             Spacer()
@@ -107,7 +109,7 @@ struct ChakaSurface: View {
         VStack(spacing: 14) {
             Spacer()
             ChakanaEmblem(trayState: .off, size: 40)
-            Text("Could not reach service")
+            Text(l10n.text(.couldNotReachService))
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(ChakaTheme.porcelain)
             Text(message)
@@ -116,7 +118,7 @@ struct ChakaSurface: View {
                 .multilineTextAlignment(.center)
                 .textSelection(.enabled)
                 .padding(.horizontal, 28)
-            Button("Retry") {
+            Button(l10n.text(.retry)) {
                 Task { await store.start(force: true) }
             }
             .buttonStyle(ChakaPrimaryButtonStyle())
@@ -135,6 +137,7 @@ struct ChakaSurface: View {
             ScrollView {
                 VStack(spacing: gap) {
                     HeroCoreView(
+                        l10n: l10n,
                         trayState: store.trayState,
                         title: store.statusTitle,
                         subtitle: store.statusSubtitle,
@@ -152,7 +155,7 @@ struct ChakaSurface: View {
                     }
 
                     if let account = store.state?.account {
-                        TrafficSparklineCard(account: account, isBusy: store.isBusy) {
+                        TrafficSparklineCard(l10n: l10n, account: account, isBusy: store.isBusy) {
                             Task { await store.refreshAccount() }
                         }
                     }
@@ -193,7 +196,7 @@ struct ChakaSurface: View {
                         .lineLimit(1)
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Account \(account.displayName)")
+                .accessibilityLabel(l10n.format(.accountA11y, account.displayName))
             } else {
                 Text("Chaka")
                     .font(.system(size: 13, weight: .semibold))
@@ -203,17 +206,52 @@ struct ChakaSurface: View {
             Spacer(minLength: 8)
 
             if isPopover, let onOpenMainWindow {
-                iconButton("Open window", systemImage: "arrow.up.left.and.arrow.down.right", help: "Open main window", action: onOpenMainWindow)
+                iconButton(
+                    l10n.text(.openWindow),
+                    systemImage: "arrow.up.left.and.arrow.down.right",
+                    help: l10n.text(.openMainWindow),
+                    action: onOpenMainWindow
+                )
             }
             if store.isBound {
-                iconButton("Settings", systemImage: "gearshape", help: "Settings (⌘,)") {
+                iconButton(l10n.text(.settings), systemImage: "gearshape", help: l10n.text(.settingsHelp)) {
                     showSettings = true
                 }
+            } else {
+                languageMenuButton
             }
             if isPopover, let onQuit {
-                iconButton("Quit Chaka", systemImage: "power", help: "Quit Chaka", action: onQuit)
+                iconButton(l10n.text(.quitChaka), systemImage: "power", help: l10n.text(.quitChaka), action: onQuit)
             }
         }
+    }
+
+    private var languageMenuButton: some View {
+        Menu {
+            ForEach(AppLanguage.allCases) { lang in
+                Button {
+                    store.language = lang
+                } label: {
+                    HStack {
+                        Text(lang.nativeLabel(in: store.locale))
+                        if store.language == lang {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "globe")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(ChakaTheme.muted)
+                .frame(width: 26, height: 26)
+                .contentShape(RoundedRectangle(cornerRadius: ChakaTheme.radiusControl))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(l10n.text(.menuLanguage))
+        .accessibilityLabel(l10n.text(.menuLanguage))
     }
 
     private func iconButton(_ label: String, systemImage: String, help: String, action: @escaping () -> Void) -> some View {
@@ -233,11 +271,11 @@ struct ChakaSurface: View {
             if profiles.isEmpty {
                 // Single compact 30pt bar when no tailnets are configured
                 HStack(spacing: 8) {
-                    Text("Tailnet")
+                    Text(l10n.text(.tailnet))
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(ChakaTheme.muted)
 
-                    Text("None connected")
+                    Text(l10n.text(.tailnetNoneConnected))
                         .font(.system(size: 12))
                         .foregroundStyle(ChakaTheme.faint)
 
@@ -249,12 +287,12 @@ struct ChakaSurface: View {
                         HStack(spacing: 3) {
                             Image(systemName: "plus")
                                 .font(.system(size: 10, weight: .semibold))
-                            Text("Add")
+                            Text(l10n.text(.add))
                                 .font(.system(size: 12, weight: .medium))
                         }
                     }
                     .buttonStyle(ChakaTextButtonStyle())
-                    .help("Add a tailnet profile")
+                    .help(l10n.text(.addTailnetProfileHelp))
                 }
                 .padding(.horizontal, 10)
                 .frame(height: isPopover ? 28 : 30)
@@ -269,14 +307,14 @@ struct ChakaSurface: View {
             } else {
                 // Inline populated switcher row
                 HStack(spacing: 8) {
-                    Text("Tailnet")
+                    Text(l10n.text(.tailnet))
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(ChakaTheme.muted)
 
                     ScrollView(.horizontal) {
                         HStack(spacing: 5) {
                             tailnetChip(
-                                name: "Off",
+                                name: l10n.text(.off),
                                 isOff: true,
                                 isSystem: false,
                                 needsAuth: false,
@@ -297,24 +335,24 @@ struct ChakaSurface: View {
                                 }
                                 .contextMenu {
                                     if let auth = ts.authUrl, let url = URL(string: auth) {
-                                        Button("Authorize in Browser") {
+                                        Button(l10n.text(.authorizeInBrowser)) {
                                             NSWorkspace.shared.open(url)
                                         }
                                     }
                                     if let ip = ts.ips?.first {
-                                        Button("Copy IP (\(ip))") {
+                                        Button(l10n.format(.copyIPFormat, ip)) {
                                             NSPasteboard.general.clearContents()
                                             NSPasteboard.general.setString(ip, forType: .string)
                                         }
                                     }
                                     if ts.active {
-                                        Button("Disconnect") {
+                                        Button(l10n.text(.disconnect)) {
                                             Task { await store.switchTailnet(id: nil) }
                                         }
                                     }
                                     if ts.driver == .embedded {
                                         Divider()
-                                        Button("Remove…", role: .destructive) {
+                                        Button(l10n.text(.removeEllipsis), role: .destructive) {
                                             tailnetToRemove = ts
                                         }
                                     }
@@ -324,13 +362,13 @@ struct ChakaSurface: View {
                     }
                     .scrollIndicators(.hidden)
 
-                    Button("Add tailnet", systemImage: "plus") {
+                    Button(l10n.text(.addTailnetTitle), systemImage: "plus") {
                         showAddTailnet = true
                     }
                     .labelStyle(.iconOnly)
                     .font(.system(size: 11, weight: .semibold))
                     .buttonStyle(ChakaIconButtonStyle(size: 22))
-                    .help("Add a tailnet profile")
+                    .help(l10n.text(.addTailnetProfileHelp))
                 }
                 .padding(.leading, 10)
                 .padding(.trailing, 6)
@@ -371,13 +409,13 @@ struct ChakaSurface: View {
                     Image(systemName: "laptopcomputer")
                         .font(.system(size: 10))
                         .foregroundStyle(active ? ChakaTheme.glacier : ChakaTheme.faint)
-                        .help("System Tailscale")
+                        .help(l10n.text(.systemTailscale))
                 }
                 if needsAuth {
                     Image(systemName: "exclamationmark.circle.fill")
                         .font(.system(size: 10))
                         .foregroundStyle(ChakaTheme.warning)
-                        .help("Sign-in required — right-click to authorize")
+                        .help(l10n.text(.tailnetNeedsAuthHelp))
                 }
             }
             .padding(.horizontal, 8)
@@ -406,7 +444,7 @@ struct ChakaSurface: View {
 
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("Lines")
+                Text(l10n.text(.lines))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(ChakaTheme.muted)
 
@@ -421,13 +459,13 @@ struct ChakaSurface: View {
                             .tint(ChakaTheme.muted)
                             .padding(.horizontal, 6)
                     } else {
-                        Text("Ping")
+                        Text(l10n.text(.ping))
                             .font(.system(size: 12, weight: .medium))
                     }
                 }
                 .buttonStyle(ChakaTextButtonStyle())
                 .disabled(!store.isConnected || store.isTestingDelays || groups.isEmpty)
-                .help("Measure latency to all lines")
+                .help(l10n.text(.pingHelp))
             }
             .frame(height: 20)
 
@@ -437,10 +475,10 @@ struct ChakaSurface: View {
                         Image(systemName: "network.slash")
                             .font(.system(size: 18))
                             .foregroundStyle(ChakaTheme.faint)
-                        Text("No lines available")
+                        Text(l10n.text(.noLinesAvailable))
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(ChakaTheme.porcelain)
-                        Text("Refresh your account to sync available lines.")
+                        Text(l10n.text(.refreshToSyncLines))
                             .font(.system(size: 11))
                             .foregroundStyle(ChakaTheme.faint)
                     }
@@ -449,15 +487,16 @@ struct ChakaSurface: View {
             } else {
                 VStack(spacing: 8) {
                     ForEach(groups) { group in
+                        let displayGroupLabel = l10n.groupLabel(id: group.id, fallback: group.label)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(group.label)
+                            Text(displayGroupLabel)
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(ChakaTheme.faint)
                                 .padding(.horizontal, 2)
 
                             VStack(spacing: 0) {
                                 ForEach(group.nodes) { node in
-                                    nodeRow(node, groupLabel: group.label)
+                                    nodeRow(node, rawGroupLabel: group.label, displayGroupLabel: displayGroupLabel)
                                     if node.id != group.nodes.last?.id {
                                         Rectangle()
                                             .fill(ChakaTheme.hairline)
@@ -482,13 +521,17 @@ struct ChakaSurface: View {
         }
     }
 
-    private func nodeRow(_ node: NodeItem, groupLabel: String) -> some View {
+    private func nodeRow(_ node: NodeItem, rawGroupLabel: String, displayGroupLabel: String) -> some View {
         let selected = store.state?.selectedNode == node.name
         let delay = store.delays[node.name] ?? node.delayMs
-        let subtitle = node.cleanSubtitle
-        let redundantTag = node.compactTag.map { tag in
-            groupLabel.localizedCaseInsensitiveContains(tag)
-        } ?? false
+        let subtitle = l10n.nodeSubtitle(protocol: node.protocol, cleanSubtitle: node.cleanSubtitle)
+        let localizedTag = l10n.compactTag(node.compactTag)
+        let redundantTag: Bool = {
+            guard let raw = node.compactTag else { return false }
+            let loc = localizedTag ?? ""
+            return rawGroupLabel.localizedCaseInsensitiveContains(raw)
+                || (!loc.isEmpty && displayGroupLabel.localizedCaseInsensitiveContains(loc))
+        }()
 
         return Button {
             Task { await store.selectNode(node.name) }
@@ -513,12 +556,12 @@ struct ChakaSurface: View {
                         .foregroundStyle(selected ? ChakaTheme.porcelain : ChakaTheme.porcelain.opacity(0.88))
                         .lineLimit(1)
 
-                    if let tag = node.compactTag, !redundantTag {
+                    if let tag = localizedTag, !redundantTag {
                         Text(tag)
                             .font(.system(size: 11))
                             .foregroundStyle(ChakaTheme.faint)
                             .lineLimit(1)
-                    } else if node.compactTag == nil && !subtitle.isEmpty && subtitle.count <= 14 {
+                    } else if node.compactTag == nil && !subtitle.isEmpty && subtitle.count <= 16 {
                         Text(subtitle)
                             .font(.system(size: 11))
                             .foregroundStyle(ChakaTheme.faint)
@@ -529,15 +572,15 @@ struct ChakaSurface: View {
                         Image(systemName: "lock.shield")
                             .font(.system(size: 11))
                             .foregroundStyle(ChakaTheme.faint)
-                            .help("Enhanced encryption")
-                            .accessibilityLabel("Encrypted")
+                            .help(l10n.text(.enhancedEncryption))
+                            .accessibilityLabel(l10n.text(.encrypted))
                     }
                 }
 
                 Spacer(minLength: 4)
 
                 // Fixed trailing numeric & check slots so latency digits never shift on selection
-                Text((delay ?? 0) != 0 ? ((delay ?? 0) > 0 ? "\(delay!) ms" : "Timeout") : "")
+                Text((delay ?? 0) != 0 ? ((delay ?? 0) > 0 ? "\(delay!) ms" : l10n.text(.timeout)) : "")
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle((delay ?? 0) != 0 ? ChakaTheme.latencyColor(for: delay!) : .clear)
                     .frame(minWidth: 46, alignment: .trailing)
@@ -563,7 +606,7 @@ struct ChakaSurface: View {
         .disabled(store.isBusy)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
-            Button("Copy Line Name") {
+            Button(l10n.text(.copyLineName)) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(node.name, forType: .string)
             }
@@ -583,19 +626,19 @@ struct ChakaSurface: View {
                 .lineLimit(2)
                 .textSelection(.enabled)
             Spacer(minLength: 4)
-            Button("Retry") {
+            Button(l10n.text(.retry)) {
                 Task { await store.refreshAccount() }
             }
             .buttonStyle(ChakaTextButtonStyle())
             .font(.system(size: 11, weight: .medium))
 
-            Button("Dismiss error", systemImage: "xmark") {
+            Button(l10n.text(.dismissError), systemImage: "xmark") {
                 store.errorMessage = nil
             }
             .labelStyle(.iconOnly)
             .font(.system(size: 10, weight: .semibold))
             .buttonStyle(ChakaIconButtonStyle(size: 22))
-            .help("Dismiss error")
+            .help(l10n.text(.dismissError))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
@@ -614,14 +657,14 @@ struct ChakaSurface: View {
         let isPriv = store.state?.isTunPrivileged ?? false
         let tunDotColor = store.trayState == .proxyTailnet ? ChakaTheme.glacier : ChakaTheme.cobalt
         let tunHelp = isTUN
-            ? "Switch to System Proxy mode"
-            : (isPriv ? "Switch to all-app TUN mode" : "Enable TUN mode (one-time admin approval)")
+            ? l10n.text(.tunSwitchToSystemHelp)
+            : (isPriv ? l10n.text(.tunSwitchToTunHelp) : l10n.text(.tunEnableAdminHelp))
 
         return HStack(spacing: 8) {
             // Calm segmented mode track
             HStack(spacing: 2) {
-                modeChip("Smart", mode: .rule, help: "Route by smart rules (⌘1)")
-                modeChip("Global", mode: .global, help: "Route all traffic (⌘2)")
+                modeChip(l10n.text(.smart), mode: .rule, help: l10n.text(.smartModeHelp))
+                modeChip(l10n.text(.global), mode: .global, help: l10n.text(.globalModeHelp))
             }
             .padding(2)
             .background(
@@ -648,7 +691,7 @@ struct ChakaSurface: View {
                         Image(systemName: "lock.fill")
                             .font(.system(size: 10))
                     }
-                    Text(isTUN ? "TUN" : "System")
+                    Text(isTUN ? l10n.text(.tun) : l10n.text(.systemProxy))
                         .font(.system(size: 12, weight: .medium))
                 }
                 .foregroundStyle(isTUN ? ChakaTheme.porcelain : ChakaTheme.muted)
@@ -666,7 +709,7 @@ struct ChakaSurface: View {
             .buttonStyle(.plain)
             .help(tunHelp)
             .disabled(store.isBusy)
-            .accessibilityLabel(isTUN ? "TUN mode active" : "System Proxy mode active")
+            .accessibilityLabel(isTUN ? l10n.text(.tunModeActiveA11y) : l10n.text(.systemModeActiveA11y))
             .accessibilityHint(tunHelp)
         }
     }

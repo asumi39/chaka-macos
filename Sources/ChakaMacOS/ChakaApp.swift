@@ -31,6 +31,8 @@ struct ChakaApp: App {
     @State private var store = AppStore()
 
     var body: some Scene {
+        let l10n = store.l10n
+
         Window("Chaka", id: "main") {
             MainWindowHost(store: store, appDelegate: appDelegate)
                 .frame(minWidth: 370, idealWidth: 390, maxWidth: 440, minHeight: 636, idealHeight: 636, maxHeight: 900)
@@ -40,20 +42,20 @@ struct ChakaApp: App {
         .defaultSize(width: 390, height: 636)
         .commands {
             CommandGroup(replacing: .appSettings) {
-                Button("Settings…") {
+                Button(l10n.text(.settingsEllipsis)) {
                     store.requestSettings()
                 }
                 .keyboardShortcut(",", modifiers: .command)
                 .disabled(!store.isBound)
             }
-            CommandMenu("Connection") {
-                Button(store.isConnected ? "Disconnect" : "Connect") {
+            CommandMenu(l10n.text(.menuConnection)) {
+                Button(store.isConnected ? l10n.text(.disconnect) : l10n.text(.connect)) {
                     Task { await store.toggleConnection() }
                 }
                 .keyboardShortcut("p", modifiers: .command)
                 .disabled(!store.isBound || store.isBusy)
 
-                Button("Disconnect") {
+                Button(l10n.text(.disconnect)) {
                     Task { await store.disconnectIfConnected() }
                 }
                 .keyboardShortcut(".", modifiers: .command)
@@ -61,13 +63,13 @@ struct ChakaApp: App {
 
                 Divider()
 
-                Button("Smart Mode") {
+                Button(l10n.text(.menuSmartMode)) {
                     Task { await store.setMode(.rule) }
                 }
                 .keyboardShortcut("1", modifiers: .command)
                 .disabled(!store.isBound || store.isBusy)
 
-                Button("Global Mode") {
+                Button(l10n.text(.menuGlobalMode)) {
                     Task { await store.setMode(.global) }
                 }
                 .keyboardShortcut("2", modifiers: .command)
@@ -75,7 +77,7 @@ struct ChakaApp: App {
 
                 Divider()
 
-                Button("Refresh Usage") {
+                Button(l10n.text(.menuRefreshUsage)) {
                     Task { await store.refreshAccount() }
                 }
                 .keyboardShortcut("r", modifiers: .command)

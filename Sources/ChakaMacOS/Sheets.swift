@@ -20,6 +20,8 @@ struct AddTailnetSheet: View {
     }
     @FocusState private var focused: Field?
 
+    private var l10n: L10n { store.l10n }
+
     private var canAdd: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.isBusy
     }
@@ -28,7 +30,7 @@ struct AddTailnetSheet: View {
         ZStack {
             ChakaBackdrop()
             VStack(alignment: .leading, spacing: 12) {
-                Text("Add Tailnet")
+                Text(l10n.text(.addTailnetTitle))
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(ChakaTheme.porcelain)
 
@@ -36,18 +38,18 @@ struct AddTailnetSheet: View {
                     VStack(alignment: .leading, spacing: 10) {
                         ChakaCard(padding: 12, cornerRadius: ChakaTheme.radiusCard) {
                             VStack(spacing: 9) {
-                                fieldRow("Name", placeholder: "Home or Work", text: $name, field: .name)
-                                fieldRow("Hostname", placeholder: "chaka-mac (optional)", text: $hostname, field: .hostname)
-                                secureRow("Auth key", placeholder: "tskey-auth-... (optional)", text: $authKey, field: .authKey)
-                                fieldRow("Server URL", placeholder: "Default or custom URL (optional)", text: $controlUrl, field: .controlUrl)
-                                fieldRow("Exit node", placeholder: "IP or node name (optional)", text: $exitNode, field: .exitNode)
+                                fieldRow(l10n.text(.fieldName), placeholder: l10n.text(.fieldNamePlaceholder), text: $name, field: .name)
+                                fieldRow(l10n.text(.fieldHostname), placeholder: l10n.text(.fieldHostnamePlaceholder), text: $hostname, field: .hostname)
+                                secureRow(l10n.text(.fieldAuthKey), placeholder: l10n.text(.fieldAuthKeyPlaceholder), text: $authKey, field: .authKey)
+                                fieldRow(l10n.text(.fieldServerURL), placeholder: l10n.text(.fieldServerURLPlaceholder), text: $controlUrl, field: .controlUrl)
+                                fieldRow(l10n.text(.fieldExitNode), placeholder: l10n.text(.fieldExitNodePlaceholder), text: $exitNode, field: .exitNode)
 
                                 Rectangle()
                                     .fill(ChakaTheme.hairline)
                                     .frame(height: 1)
                                     .padding(.vertical, 2)
 
-                                Toggle("Accept subnet routes", isOn: $acceptRoutes)
+                                Toggle(l10n.text(.acceptSubnetRoutes), isOn: $acceptRoutes)
                                     .font(.system(size: 12))
                                     .foregroundStyle(ChakaTheme.porcelain)
                                     .toggleStyle(.switch)
@@ -70,7 +72,7 @@ struct AddTailnetSheet: View {
 
                 HStack(spacing: 8) {
                     Spacer()
-                    Button("Cancel") { dismiss() }
+                    Button(l10n.text(.cancel)) { dismiss() }
                         .buttonStyle(ChakaTextButtonStyle())
                         .keyboardShortcut(.cancelAction)
                         .font(.system(size: 12))
@@ -82,7 +84,7 @@ struct AddTailnetSheet: View {
                             if store.isBusy {
                                 ProgressView().controlSize(.mini).tint(.white)
                             }
-                            Text("Add")
+                            Text(l10n.text(.add))
                                 .font(.system(size: 12, weight: .semibold))
                         }
                         .padding(.horizontal, 14)
@@ -109,7 +111,7 @@ struct AddTailnetSheet: View {
     private func submit() {
         localError = nil
         if let rawURL = opt(controlUrl), let parsed = URL(string: rawURL), parsed.scheme == nil || parsed.host == nil {
-            localError = "Enter a valid server URL (for example https://headscale.example.com)."
+            localError = l10n.text(.invalidServerURL)
             return
         }
         let params = AddEmbeddedTailnetParams(
@@ -191,11 +193,13 @@ struct SettingsSheet: View {
     @State private var confirmRemoveTUN = false
     @State private var showDetails = false
 
+    private var l10n: L10n { store.l10n }
+
     var body: some View {
         ZStack {
             ChakaBackdrop()
             VStack(alignment: .leading, spacing: 12) {
-                Text("Settings")
+                Text(l10n.text(.settings))
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(ChakaTheme.porcelain)
 
@@ -203,9 +207,35 @@ struct SettingsSheet: View {
                     VStack(alignment: .leading, spacing: 10) {
                         ChakaCard(padding: 12, cornerRadius: ChakaTheme.radiusCard) {
                             VStack(spacing: 10) {
+                                // Language
+                                HStack {
+                                    Text(l10n.text(.language))
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(ChakaTheme.porcelain)
+                                    Spacer()
+                                    Picker(
+                                        l10n.text(.language),
+                                        selection: Binding(
+                                            get: { store.language },
+                                            set: { store.language = $0 }
+                                        )
+                                    ) {
+                                        ForEach(AppLanguage.allCases) { lang in
+                                            Text(lang.nativeLabel(in: store.locale))
+                                                .tag(lang)
+                                        }
+                                    }
+                                    .labelsHidden()
+                                    .pickerStyle(.menu)
+                                    .controlSize(.small)
+                                    .frame(maxWidth: 150, alignment: .trailing)
+                                }
+
+                                Divider().overlay(ChakaTheme.hairline)
+
                                 // Diagnostics
                                 HStack {
-                                    Text("Connection check")
+                                    Text(l10n.text(.connectionCheck))
                                         .font(.system(size: 12, weight: .medium))
                                         .foregroundStyle(ChakaTheme.porcelain)
                                     Spacer()
@@ -216,7 +246,7 @@ struct SettingsSheet: View {
                                             if store.isBusy {
                                                 ProgressView().controlSize(.mini).tint(ChakaTheme.muted)
                                             }
-                                            Text("Check")
+                                            Text(l10n.text(.check))
                                                 .font(.system(size: 12))
                                         }
                                     }
@@ -233,29 +263,29 @@ struct SettingsSheet: View {
                                             Text("\(d.rttMs) ms")
                                                 .font(.system(size: 11, weight: .medium).monospacedDigit())
                                                 .foregroundStyle(ChakaTheme.porcelain)
-                                            Text(d.clientIp ?? "Unknown")
+                                            Text(d.clientIp ?? l10n.text(.unknown))
                                                 .font(.system(size: 11).monospacedDigit())
                                                 .foregroundStyle(ChakaTheme.muted)
                                                 .textSelection(.enabled)
-                                            Text(d.isExitIp ? "Protected" : "Direct")
+                                            Text(d.isExitIp ? l10n.text(.protected) : l10n.text(.direct))
                                                 .font(.system(size: 11))
                                                 .foregroundStyle(d.isExitIp ? ChakaTheme.positive : ChakaTheme.warning)
                                         } else {
-                                            Text(d.errorMessage ?? "Check failed")
+                                            Text(d.errorMessage ?? l10n.text(.checkFailed))
                                                 .font(.system(size: 11))
                                                 .foregroundStyle(ChakaTheme.danger)
                                                 .textSelection(.enabled)
                                         }
                                         Spacer()
                                         if d.ok, let ip = d.clientIp {
-                                            Button("Copy IP", systemImage: "doc.on.doc") {
+                                            Button(l10n.text(.copyIP), systemImage: "doc.on.doc") {
                                                 NSPasteboard.general.clearContents()
                                                 NSPasteboard.general.setString(ip, forType: .string)
                                             }
                                             .labelStyle(.iconOnly)
                                             .font(.system(size: 10))
                                             .buttonStyle(ChakaIconButtonStyle(size: 20))
-                                            .help("Copy IP address")
+                                            .help(l10n.text(.copyIP))
                                         }
                                     }
                                 }
@@ -265,16 +295,16 @@ struct SettingsSheet: View {
                                 // TUN / All-app routing
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("All-app routing")
+                                        Text(l10n.text(.allAppRouting))
                                             .font(.system(size: 12, weight: .medium))
                                             .foregroundStyle(ChakaTheme.porcelain)
-                                        Text((store.state?.isTunPrivileged ?? false) ? "Active" : "Needs one-time admin approval")
+                                        Text((store.state?.isTunPrivileged ?? false) ? l10n.text(.active) : l10n.text(.needsAdminApproval))
                                             .font(.system(size: 11))
                                             .foregroundStyle(ChakaTheme.faint)
                                     }
                                     Spacer()
                                     if store.state?.isTunPrivileged ?? false {
-                                        Button("Remove…", role: .destructive) {
+                                        Button(l10n.text(.removeEllipsis), role: .destructive) {
                                             confirmRemoveTUN = true
                                         }
                                         .buttonStyle(.plain)
@@ -282,7 +312,7 @@ struct SettingsSheet: View {
                                         .foregroundStyle(ChakaTheme.danger)
                                         .disabled(store.isBusy)
                                     } else {
-                                        Button("Enable") {
+                                        Button(l10n.text(.enable)) {
                                             Task { await store.installTUNService() }
                                         }
                                         .buttonStyle(ChakaTextButtonStyle())
@@ -296,15 +326,15 @@ struct SettingsSheet: View {
                                 // Account
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("Account")
+                                        Text(l10n.text(.account))
                                             .font(.system(size: 12, weight: .medium))
                                             .foregroundStyle(ChakaTheme.porcelain)
-                                        Text(store.state?.account.displayName ?? "Signed out")
+                                        Text(store.state?.account.displayName ?? l10n.text(.signedOut))
                                             .font(.system(size: 11))
                                             .foregroundStyle(ChakaTheme.faint)
                                     }
                                     Spacer()
-                                    Button("Sign Out…", role: .destructive) {
+                                    Button(l10n.text(.signOutEllipsis), role: .destructive) {
                                         confirmSignOut = true
                                     }
                                     .buttonStyle(.plain)
@@ -315,7 +345,7 @@ struct SettingsSheet: View {
 
                                 if let v = store.versionInfo {
                                     Divider().overlay(ChakaTheme.hairline)
-                                    infoRow("Service", "cdn.asumi.xyz")
+                                    infoRow(l10n.text(.service), "cdn.asumi.xyz")
 
                                     Button {
                                         if reduceMotion {
@@ -331,7 +361,7 @@ struct SettingsSheet: View {
                                                 .font(.system(size: 9.5, weight: .semibold))
                                                 .foregroundStyle(ChakaTheme.faint)
                                                 .rotationEffect(.degrees(showDetails ? 90 : 0))
-                                            Text("Details")
+                                            Text(l10n.text(.details))
                                                 .font(.system(size: 11, weight: .medium))
                                                 .foregroundStyle(ChakaTheme.faint)
                                             Spacer()
@@ -340,14 +370,14 @@ struct SettingsSheet: View {
                                         .padding(.vertical, 2)
                                     }
                                     .buttonStyle(.plain)
-                                    .accessibilityLabel("Details")
-                                    .accessibilityValue(showDetails ? "Expanded" : "Collapsed")
+                                    .accessibilityLabel(l10n.text(.details))
+                                    .accessibilityValue(showDetails ? l10n.text(.detailsExpanded) : l10n.text(.detailsCollapsed))
 
                                     if showDetails {
                                         VStack(spacing: 4) {
-                                            infoRow("Core", v.coreVersion)
-                                            infoRow("Mode", v.kernelMode)
-                                            infoRow("Protocol", "v\(v.protocolVersion)")
+                                            infoRow(l10n.text(.core), v.coreVersion)
+                                            infoRow(l10n.text(.mode), v.kernelMode)
+                                            infoRow(l10n.text(.protocolLabel), "v\(v.protocolVersion)")
                                         }
                                         .padding(.top, 2)
                                     }
@@ -369,7 +399,7 @@ struct SettingsSheet: View {
 
                 HStack {
                     Spacer()
-                    Button("Done") { dismiss() }
+                    Button(l10n.text(.done)) { dismiss() }
                         .buttonStyle(.plain)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white)
@@ -385,34 +415,34 @@ struct SettingsSheet: View {
             .padding(18)
         }
         .preferredColorScheme(.dark)
-        .frame(width: isPopover ? 336 : 352, height: 392)
+        .frame(width: isPopover ? 336 : 352, height: 432)
         .onExitCommand { dismiss() }
         .confirmationDialog(
-            "Sign out of \(store.state?.account.displayName ?? "this account")?",
+            l10n.format(.signOutConfirmTitle, store.state?.account.displayName ?? ""),
             isPresented: $confirmSignOut,
             titleVisibility: .visible
         ) {
-            Button("Sign Out", role: .destructive) {
+            Button(l10n.text(.signOut), role: .destructive) {
                 Task {
                     await store.unbindAccount()
                     dismiss()
                 }
             }
-            Button("Cancel", role: .cancel) {}
+            Button(l10n.text(.cancel), role: .cancel) {}
         } message: {
-            Text("You will need your personal access pass to sign back in.")
+            Text(l10n.text(.signOutConfirmBody))
         }
         .confirmationDialog(
-            "Remove all-app routing service?",
+            l10n.text(.removeTunConfirmTitle),
             isPresented: $confirmRemoveTUN,
             titleVisibility: .visible
         ) {
-            Button("Remove", role: .destructive) {
+            Button(l10n.text(.remove), role: .destructive) {
                 Task { await store.uninstallTUNService() }
             }
-            Button("Cancel", role: .cancel) {}
+            Button(l10n.text(.cancel), role: .cancel) {}
         } message: {
-            Text("Chaka will switch back to System Proxy mode.")
+            Text(l10n.text(.removeTunConfirmBody))
         }
     }
 

@@ -9,6 +9,8 @@ struct SignInView: View {
     @State private var pass = ""
     @FocusState private var fieldFocused: Bool
 
+    private var l10n: L10n { store.l10n }
+
     private var canSubmit: Bool {
         !pass.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.isBusy
     }
@@ -24,7 +26,7 @@ struct SignInView: View {
                     Text("Chaka")
                         .font(.system(size: 22, weight: .semibold))
                         .foregroundStyle(ChakaTheme.porcelain)
-                    Text("Enter your personal access pass")
+                    Text(l10n.text(.signInSubtitle))
                         .font(.system(size: 12))
                         .foregroundStyle(ChakaTheme.muted)
                 }
@@ -32,21 +34,21 @@ struct SignInView: View {
 
             VStack(spacing: 10) {
                 HStack(spacing: 8) {
-                    TextField("Access pass or personal link", text: $pass)
+                    TextField(l10n.text(.signInPlaceholder), text: $pass)
                         .textFieldStyle(.plain)
                         .font(.system(size: 13))
                         .foregroundStyle(ChakaTheme.porcelain)
                         .focused($fieldFocused)
                         .onSubmit(submit)
 
-                    Button("Paste") {
+                    Button(l10n.text(.paste)) {
                         if let clip = NSPasteboard.general.string(forType: .string) {
                             pass = clip.trimmingCharacters(in: .whitespacesAndNewlines)
                         }
                     }
                     .buttonStyle(ChakaTextButtonStyle())
                     .font(.system(size: 12, weight: .medium))
-                    .help("Paste from clipboard")
+                    .help(l10n.text(.pasteHelp))
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 38)
@@ -66,7 +68,7 @@ struct SignInView: View {
                                 .controlSize(.small)
                                 .tint(.white)
                         }
-                        Text("Continue")
+                        Text(l10n.text(.continueAction))
                             .font(.system(size: 13, weight: .semibold))
                     }
                 }
@@ -83,7 +85,7 @@ struct SignInView: View {
                 }
             }
 
-            Text("Open your invite page on cdn.asumi.xyz to sign in automatically.")
+            Text(l10n.text(.signInInviteHint))
                 .font(.system(size: 11))
                 .foregroundStyle(ChakaTheme.faint)
                 .multilineTextAlignment(.center)
