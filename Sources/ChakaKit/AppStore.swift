@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import Network
 import Observation
 
 /// Startup phase separating bootstrap loading/failure from a signed-out state.
@@ -33,6 +35,11 @@ public final class AppStore {
     public let transport: any CoreTransport
     private let daemonManager: DaemonManager
     private var pollTask: Task<Void, Never>?
+    private var consecutivePollFailures = 0
+    private var wakeObserver: NSObjectProtocol?
+    private var pathMonitor: NWPathMonitor?
+    private var didReceiveInitialPath = false
+    private var reconcileTask: Task<Void, Never>?
 
     public init(
         transport: any CoreTransport = DaemonSocketTransport(),
@@ -116,8 +123,10 @@ public final class AppStore {
             let info = try await daemonManager.ensureRunning(transport: socketTransport, stub: stub)
             self.versionInfo = info
             self.state = try await transport.fetchState()
+            self.consecutivePollFailures = 0
             self.bootstrapPhase = .ready
             startPolling()
+            startNetworkObservers()
         } catch {
             self.errorMessage = error.localizedDescription
             if self.state == nil {
@@ -129,6 +138,9 @@ public final class AppStore {
     public func shutdown() {
         pollTask?.cancel()
         pollTask = nil
+        reconcileTask?.cancel()
+        reconcileTask = nil
+        stopNetworkObservers()
         daemonManager.stopIfOwned()
     }
 
@@ -147,12 +159,95 @@ public final class AppStore {
         }
     }
 
-    public func refreshStateSilently() async {
-        guard let snap = try? await transport.fetchState() else { return }
-        if let current = self.state, current.isSemanticallyEqual(to: snap) {
-            return
+    private func startNetworkObservers() {
+        if wakeObserver == nil {
+            wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didWakeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.scheduleReconcile()
+                }
+            }
         }
-        self.state = snap
+        if pathMonitor == nil {
+            didReceiveInitialPath = false
+            let monitor = NWPathMonitor()
+            monitor.pathUpdateHandler = { [weak self] path in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if !self.didReceiveInitialPath {
+                        self.didReceiveInitialPath = true
+                        return
+                    }
+                    if path.status == .satisfied {
+                        self.scheduleReconcile()
+                    }
+                }
+            }
+            monitor.start(queue: DispatchQueue(label: "xyz.asumi.chaka.netpath"))
+            pathMonitor = monitor
+        }
+    }
+
+    private func stopNetworkObservers() {
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+            self.wakeObserver = nil
+        }
+        pathMonitor?.cancel()
+        pathMonitor = nil
+        didReceiveInitialPath = false
+    }
+
+    private func scheduleReconcile() {
+        guard isConnected else { return }
+        reconcileTask?.cancel()
+        reconcileTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .seconds(2))
+            } catch {
+                return
+            }
+            guard let self, self.isConnected else { return }
+            do {
+                let snap = try await self.transport.reconcileNetwork()
+                if let current = self.state, !current.isSemanticallyEqual(to: snap) {
+                    self.state = snap
+                } else if self.state == nil {
+                    self.state = snap
+                }
+            } catch let err as RPCError where err.code == "method_not_found" {
+                // Gracefully ignore when connected to an older running root daemon (0.1.0).
+            } catch {
+                // Keep quiet on transient wake/network races; Proxy Guard will retry.
+            }
+        }
+    }
+
+    public func refreshStateSilently() async {
+        do {
+            let snap = try await transport.fetchState()
+            consecutivePollFailures = 0
+            if let current = self.state, current.isSemanticallyEqual(to: snap) {
+                return
+            }
+            self.state = snap
+        } catch {
+            consecutivePollFailures += 1
+            if consecutivePollFailures >= 2 {
+                consecutivePollFailures = 0
+                let stub = ProcessInfo.processInfo.environment["CHAKA_STUB"] == "1"
+                let socketTransport = transport as? DaemonSocketTransport
+                if let info = try? await daemonManager.ensureRunning(transport: socketTransport, stub: stub) {
+                    self.versionInfo = info
+                    if let snap = try? await transport.fetchState() {
+                        self.state = snap
+                    }
+                }
+            }
+        }
     }
 
     public func toggleConnection() async {

@@ -14,6 +14,10 @@ public enum DaemonPaths {
         return support.appendingPathComponent("Chaka", isDirectory: true).path
     }
 
+    public static var logFileURL: URL {
+        URL(fileURLWithPath: dataDir).appendingPathComponent("chaka-daemon.log")
+    }
+
     public static var socketPath: String {
         let preferred = URL(fileURLWithPath: dataDir).appendingPathComponent("chaka.sock").path
         if preferred.utf8.count < 100 {
@@ -23,12 +27,13 @@ public enum DaemonPaths {
     }
 }
 
-/// Manages local `chaka-daemon` lifecycle (unprivileged user daemon and optional
-/// root LaunchDaemon helper for real macOS TUN mode).
+/// Manages local `chaka-daemon` lifecycle (unprivileged user daemon with rotating
+/// log file and optional root LaunchDaemon helper for real macOS TUN mode).
 public final class DaemonManager: @unchecked Sendable {
+    private static let maxLogBytes: UInt64 = 2 * 1024 * 1024
+
     private let lock = NSLock()
     private var process: Process?
-    private var stderrPipe: Pipe?
 
     public init() {}
 
@@ -93,24 +98,31 @@ public final class DaemonManager: @unchecked Sendable {
         }
         proc.arguments = args
 
-        let errPipe = Pipe()
-        proc.standardError = errPipe
-        proc.standardOutput = FileHandle.nullDevice
+        // Bind stdout/stderr to a rotating log file instead of an unread Pipe()
+        // so heavy mihomo logging can never fill the 64KB kernel pipe buffer and deadlock.
+        let logURL = URL(fileURLWithPath: dataDir).appendingPathComponent("chaka-daemon.log")
+        let logHandle = Self.openRotatingLog(at: logURL)
+        if let logHandle {
+            proc.standardOutput = logHandle
+            proc.standardError = logHandle
+        } else {
+            proc.standardOutput = FileHandle.nullDevice
+            proc.standardError = FileHandle.nullDevice
+        }
         try proc.run()
+        try? logHandle?.close()
 
         lock.withLock {
             self.process = proc
-            self.stderrPipe = errPipe
         }
 
         for _ in 0..<30 {
-            try await Task.sleep(nanoseconds: 100_000_000)
+            try await Task.sleep(for: .milliseconds(100))
             if !proc.isRunning {
-                let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-                let snippet = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let tail = Self.readLogTail(at: logURL)
                 throw RPCError(
                     code: "daemon_exited",
-                    message: snippet.isEmpty ? "chaka-daemon exited during startup (status \(proc.terminationStatus))" : snippet
+                    message: tail.isEmpty ? "chaka-daemon exited during startup (status \(proc.terminationStatus))" : tail
                 )
             }
             if let info = try? await userTransport.version() {
@@ -173,6 +185,7 @@ public final class DaemonManager: @unchecked Sendable {
         chown root:wheel "\(plist)"
         chmod 644 "\(plist)"
         launchctl bootout "system/\(label)" 2>/dev/null || true
+        sleep 0.4
         launchctl bootstrap system "\(plist)"
         """
 
@@ -185,7 +198,7 @@ public final class DaemonManager: @unchecked Sendable {
             if let info = try? await probe.version() {
                 return info
             }
-            try await Task.sleep(nanoseconds: 100_000_000)
+            try await Task.sleep(for: .milliseconds(100))
         }
         throw RPCError(code: "tun_service_timeout", message: "TUN service started but socket \(privSock) did not respond")
     }
@@ -199,6 +212,7 @@ public final class DaemonManager: @unchecked Sendable {
         let script = """
         #!/bin/bash
         launchctl bootout "system/\(label)" 2>/dev/null || true
+        sleep 0.4
         rm -f "\(plist)" "\(privBin)" "\(privSock)"
         """
         try await runPrivilegedScript(script)
@@ -238,10 +252,31 @@ public final class DaemonManager: @unchecked Sendable {
         let proc = lock.withLock { () -> Process? in
             let p = self.process
             self.process = nil
-            self.stderrPipe = nil
             return p
         }
         guard let proc, proc.isRunning else { return }
         proc.terminate()
+    }
+
+    private static func openRotatingLog(at url: URL) -> FileHandle? {
+        let fm = FileManager.default
+        if let attrs = try? fm.attributesOfItem(atPath: url.path),
+           let size = attrs[.size] as? UInt64,
+           size > maxLogBytes {
+            try? Data().write(to: url, options: .atomic)
+        } else if !fm.fileExists(atPath: url.path) {
+            fm.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        }
+        guard let handle = try? FileHandle(forWritingTo: url) else {
+            return nil
+        }
+        _ = try? handle.seekToEnd()
+        return handle
+    }
+
+    private static func readLogTail(at url: URL) -> String {
+        guard let data = try? Data(contentsOf: url), !data.isEmpty else { return "" }
+        let slice = data.suffix(600)
+        return String(data: slice, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 }

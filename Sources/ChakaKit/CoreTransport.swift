@@ -53,6 +53,10 @@ public extension CoreTransport {
         try await call(method: "proxy.testDelays", params: TestDelaysParams(nodes: nodes))
     }
 
+    func reconcileNetwork() async throws -> StateSnapshot {
+        try await call(method: "network.reconcile", params: EmptyParams?.none)
+    }
+
     func listTailnets() async throws -> TailnetListResult {
         try await call(method: "tailnet.list", params: EmptyParams?.none)
     }
@@ -80,6 +84,8 @@ public extension CoreTransport {
 
 /// Phase 1 POSIX Unix domain socket JSON-RPC v1 transport talking to `chaka-daemon`.
 public final class DaemonSocketTransport: CoreTransport, @unchecked Sendable {
+    private static let maxResponseBytes = 8 * 1024 * 1024
+
     private let pathLock = NSLock()
     private var _socketPath: String
     public let timeoutSeconds: Int
@@ -133,6 +139,10 @@ public final class DaemonSocketTransport: CoreTransport, @unchecked Sendable {
         }
         defer { Darwin.close(fd) }
 
+        // Prevent SIGPIPE from crashing the GUI process if the daemon closes mid-write.
+        var noSigPipe: Int32 = 1
+        _ = Darwin.setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
+
         var tv = timeval(tv_sec: timeoutSeconds, tv_usec: 0)
         _ = withUnsafePointer(to: &tv) { ptr in
             Darwin.setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, ptr, socklen_t(MemoryLayout<timeval>.size))
@@ -150,10 +160,17 @@ public final class DaemonSocketTransport: CoreTransport, @unchecked Sendable {
         }
 
         let addrLen = socklen_t(MemoryLayout<sockaddr_un>.size)
-        let connected = withUnsafePointer(to: &addr) { ptr in
-            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
-                Darwin.connect(fd, sa, addrLen)
+        var connected: Int32 = -1
+        while true {
+            connected = withUnsafePointer(to: &addr) { ptr in
+                ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                    Darwin.connect(fd, sa, addrLen)
+                }
             }
+            if connected == -1 && errno == EINTR {
+                continue
+            }
+            break
         }
         guard connected == 0 else {
             throw RPCError(code: "connect_failed", message: "Cannot reach chaka-daemon at \(socketPath): \(posixError())")
@@ -166,6 +183,9 @@ public final class DaemonSocketTransport: CoreTransport, @unchecked Sendable {
             var written = 0
             while written < raw.count {
                 let n = Darwin.write(fd, base.advanced(by: written), raw.count - written)
+                if n < 0 && errno == EINTR {
+                    continue
+                }
                 if n <= 0 {
                     throw RPCError(code: "write_failed", message: "write() failed: \(posixError())")
                 }
@@ -178,6 +198,9 @@ public final class DaemonSocketTransport: CoreTransport, @unchecked Sendable {
         while true {
             let n = Darwin.read(fd, &buf, buf.count)
             if n < 0 {
+                if errno == EINTR {
+                    continue
+                }
                 throw RPCError(code: "read_failed", message: "read() failed: \(posixError())")
             }
             if n == 0 {
@@ -188,6 +211,9 @@ public final class DaemonSocketTransport: CoreTransport, @unchecked Sendable {
                 break
             }
             response.append(contentsOf: buf[0..<n])
+            if response.count > maxResponseBytes {
+                throw RPCError(code: "response_too_large", message: "Daemon response exceeded 8 MiB limit")
+            }
         }
         guard !response.isEmpty else {
             throw RPCError(code: "empty_response", message: "chaka-daemon closed the connection without responding")
