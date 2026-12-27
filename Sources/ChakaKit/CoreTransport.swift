@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Abstraction separating SwiftUI views from the underlying Chaka core host.
@@ -12,42 +13,180 @@ public protocol CoreTransport: Sendable {
 }
 
 public extension CoreTransport {
+    func version() async throws -> VersionInfo {
+        try await call(method: "core.version", params: EmptyParams?.none)
+    }
+
     func fetchState() async throws -> StateSnapshot {
-        try await call(method: "state.get", params: Optional<[String: String]>.none)
+        try await call(method: "state.get", params: EmptyParams?.none)
+    }
+
+    func bindAccount(input: String) async throws -> StateSnapshot {
+        try await call(method: "account.bind", params: BindAccountParams(input: input))
+    }
+
+    func refreshAccount() async throws -> StateSnapshot {
+        try await call(method: "account.refresh", params: EmptyParams?.none)
+    }
+
+    func unbindAccount() async throws -> StateSnapshot {
+        try await call(method: "account.unbind", params: EmptyParams?.none)
     }
 
     func connect() async throws -> StateSnapshot {
-        try await call(method: "proxy.connect", params: Optional<[String: String]>.none)
+        try await call(method: "proxy.connect", params: EmptyParams?.none)
     }
 
     func disconnect() async throws -> StateSnapshot {
-        try await call(method: "proxy.disconnect", params: Optional<[String: String]>.none)
+        try await call(method: "proxy.disconnect", params: EmptyParams?.none)
+    }
+
+    func setMode(mode: ProxyMode? = nil, tunnelMode: TunnelMode? = nil) async throws -> StateSnapshot {
+        try await call(method: "proxy.setMode", params: SetModeParams(mode: mode, tunnelMode: tunnelMode))
+    }
+
+    func selectNode(_ node: String, group: String = ProtocolV1.defaultProxyGroup) async throws -> StateSnapshot {
+        try await call(method: "proxy.selectNode", params: SelectNodeParams(group: group, node: node))
+    }
+
+    func testDelays(nodes: [String]? = nil) async throws -> DelayReport {
+        try await call(method: "proxy.testDelays", params: TestDelaysParams(nodes: nodes))
+    }
+
+    func listTailnets() async throws -> TailnetListResult {
+        try await call(method: "tailnet.list", params: EmptyParams?.none)
+    }
+
+    func addEmbeddedTailnet(_ params: AddEmbeddedTailnetParams) async throws -> TailnetProfile {
+        try await call(method: "tailnet.addEmbedded", params: params)
+    }
+
+    func removeTailnet(id: String) async throws -> TailnetListResult {
+        try await call(method: "tailnet.remove", params: TailnetIDParams(id: id))
     }
 
     func switchTailnet(id: String) async throws -> StateSnapshot {
-        try await call(method: "tailnet.switch", params: ["id": id])
+        try await call(method: "tailnet.switch", params: TailnetIDParams(id: id))
     }
 
     func disconnectTailnet() async throws -> StateSnapshot {
-        try await call(method: "tailnet.disconnect", params: Optional<[String: String]>.none)
+        try await call(method: "tailnet.disconnect", params: EmptyParams?.none)
+    }
+
+    func runDiag() async throws -> DiagResult {
+        try await call(method: "diag.run", params: EmptyParams?.none)
     }
 }
 
-/// Phase 1 Unix domain socket transport skeleton talking to `chaka-daemon`.
-public actor DaemonSocketTransport: CoreTransport {
+/// Phase 1 POSIX Unix domain socket JSON-RPC v1 transport talking to `chaka-daemon`.
+public final class DaemonSocketTransport: CoreTransport, @unchecked Sendable {
     public let socketPath: String
+    public let timeoutSeconds: Int
 
-    public init(socketPath: String = "/tmp/chaka.sock") {
+    public init(socketPath: String = DaemonPaths.socketPath, timeoutSeconds: Int = 20) {
         self.socketPath = socketPath
+        self.timeoutSeconds = timeoutSeconds
     }
 
     public func call<P: Encodable & Sendable, R: Decodable & Sendable>(
         method: String,
         params: P?
     ) async throws -> R {
-        throw RPCError(
-            code: "not_implemented",
-            message: "Unix socket transport wiring lands in M1 (socket: \(socketPath), method: \(method))"
-        )
+        let reqData = try JSONEncoder().encode(RPCRequest(method: method, params: params))
+        let path = self.socketPath
+        let timeout = self.timeoutSeconds
+
+        let respData = try await Task.detached(priority: .userInitiated) {
+            try Self.performRoundTrip(socketPath: path, payload: reqData, timeoutSeconds: timeout)
+        }.value
+
+        let resp = try JSONDecoder().decode(RPCResponse<R>.self, from: respData)
+        if let err = resp.error {
+            throw err
+        }
+        guard let result = resp.result else {
+            throw RPCError(code: "empty_result", message: "Daemon returned an empty result for \(method)")
+        }
+        return result
+    }
+
+    private static func performRoundTrip(socketPath: String, payload: Data, timeoutSeconds: Int) throws -> Data {
+        let pathBytes = Array(socketPath.utf8)
+        var addr = sockaddr_un()
+        let maxPathLen = MemoryLayout.size(ofValue: addr.sun_path) - 1
+        guard pathBytes.count <= maxPathLen else {
+            throw RPCError(code: "socket_path_too_long", message: "Unix socket path exceeds \(maxPathLen) bytes")
+        }
+
+        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else {
+            throw RPCError(code: "socket_error", message: "socket() failed: \(posixError())")
+        }
+        defer { Darwin.close(fd) }
+
+        var tv = timeval(tv_sec: timeoutSeconds, tv_usec: 0)
+        _ = withUnsafePointer(to: &tv) { ptr in
+            Darwin.setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, ptr, socklen_t(MemoryLayout<timeval>.size))
+        }
+        _ = withUnsafePointer(to: &tv) { ptr in
+            Darwin.setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, ptr, socklen_t(MemoryLayout<timeval>.size))
+        }
+
+        addr.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &addr.sun_path) { raw in
+            raw.initializeMemory(as: UInt8.self, repeating: 0)
+            for (i, byte) in pathBytes.enumerated() {
+                raw[i] = byte
+            }
+        }
+
+        let addrLen = socklen_t(MemoryLayout<sockaddr_un>.size)
+        let connected = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                Darwin.connect(fd, sa, addrLen)
+            }
+        }
+        guard connected == 0 else {
+            throw RPCError(code: "connect_failed", message: "Cannot reach chaka-daemon at \(socketPath): \(posixError())")
+        }
+
+        var line = payload
+        line.append(0x0A) // newline delimiter
+        try line.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return }
+            var written = 0
+            while written < raw.count {
+                let n = Darwin.write(fd, base.advanced(by: written), raw.count - written)
+                if n <= 0 {
+                    throw RPCError(code: "write_failed", message: "write() failed: \(posixError())")
+                }
+                written += n
+            }
+        }
+
+        var response = Data()
+        var buf = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let n = Darwin.read(fd, &buf, buf.count)
+            if n < 0 {
+                throw RPCError(code: "read_failed", message: "read() failed: \(posixError())")
+            }
+            if n == 0 {
+                break
+            }
+            if let nl = buf[0..<n].firstIndex(of: 0x0A) {
+                response.append(contentsOf: buf[0..<nl])
+                break
+            }
+            response.append(contentsOf: buf[0..<n])
+        }
+        guard !response.isEmpty else {
+            throw RPCError(code: "empty_response", message: "chaka-daemon closed the connection without responding")
+        }
+        return response
+    }
+
+    private static func posixError() -> String {
+        String(cString: Darwin.strerror(errno))
     }
 }

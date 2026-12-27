@@ -3,6 +3,7 @@ import Foundation
 /// Canonical Swift models mirroring `chaka-core/protocol/v1` ("1.0").
 public enum ProtocolV1 {
     public static let version = "1.0"
+    public static let defaultProxyGroup = "PROXY"
 }
 
 public enum TrayState: String, Codable, Sendable {
@@ -26,16 +27,41 @@ public enum TailnetDriver: String, Codable, Sendable {
     case system
 }
 
-public struct Quota: Codable, Sendable {
+public struct EmptyParams: Encodable, Sendable {
+    public init() {}
+}
+
+public struct VersionInfo: Codable, Sendable, Equatable {
+    public let coreVersion: String
+    public let protocolVersion: String
+    public let minMihomoVersion: String
+    public let kernelMode: String
+}
+
+public struct Quota: Codable, Sendable, Equatable {
     public let uploadBytes: Int64
     public let downloadBytes: Int64
     public let totalBytes: Int64
     public let expireUnix: Int64
 
     public var usedBytes: Int64 { uploadBytes + downloadBytes }
+    public var isUnlimited: Bool { totalBytes <= 0 }
+    public var isOverQuota: Bool { !isUnlimited && usedBytes > totalBytes }
+
+    public var fraction: Double {
+        guard !isUnlimited else { return 0 }
+        return min(1.0, max(0.0, Double(usedBytes) / Double(totalBytes)))
+    }
+
+    public var usedLabel: String { ByteFormat.human(usedBytes) }
+    public var totalLabel: String { isUnlimited ? "Unlimited" : ByteFormat.human(totalBytes) }
+
+    public var expiryDate: Date? {
+        expireUnix > 0 ? Date(timeIntervalSince1970: TimeInterval(expireUnix)) : nil
+    }
 }
 
-public struct AccountInfo: Codable, Sendable {
+public struct AccountInfo: Codable, Sendable, Equatable {
     public let bound: Bool
     public let baseUrl: String?
     public let title: String?
@@ -44,19 +70,19 @@ public struct AccountInfo: Codable, Sendable {
     public let quota: Quota
 }
 
-public struct NodeItem: Codable, Identifiable, Sendable {
+public struct NodeItem: Codable, Identifiable, Sendable, Equatable {
     public var id: String { name }
     public let name: String
     public let delayMs: Int?
 }
 
-public struct NodeGroup: Codable, Identifiable, Sendable {
+public struct NodeGroup: Codable, Identifiable, Sendable, Equatable {
     public let id: String
     public let label: String
     public let nodes: [NodeItem]
 }
 
-public struct TailnetProfile: Codable, Identifiable, Sendable {
+public struct TailnetProfile: Codable, Identifiable, Sendable, Equatable {
     public let id: String
     public let name: String
     public let driver: TailnetDriver
@@ -64,12 +90,15 @@ public struct TailnetProfile: Codable, Identifiable, Sendable {
     public let controlUrl: String?
     public let acceptRoutes: Bool
     public let exitNode: String?
+    public let exitNodeAllowLanAccess: Bool?
+    public let subnetRoutes: [String]?
     public let ips: [String]?
     public let active: Bool
+    public let authUrl: String?
     public let status: String?
 }
 
-public struct StateSnapshot: Codable, Sendable {
+public struct StateSnapshot: Codable, Sendable, Equatable {
     public let connected: Bool
     public let trayState: TrayState
     public let mode: ProxyMode
@@ -82,6 +111,102 @@ public struct StateSnapshot: Codable, Sendable {
     public let systemTailscaleAvailable: Bool
     public let lastError: String?
     public let updatedAtUnix: Int64
+
+    public var activeTailnet: TailnetProfile? {
+        guard let id = activeTailnetId else { return nil }
+        return tailnets.first { $0.id == id }
+    }
+}
+
+// MARK: - Request / Response payloads
+
+public struct BindAccountParams: Encodable, Sendable {
+    public let input: String
+    public init(input: String) { self.input = input }
+}
+
+public struct SetModeParams: Encodable, Sendable {
+    public let mode: ProxyMode?
+    public let tunnelMode: TunnelMode?
+    public init(mode: ProxyMode? = nil, tunnelMode: TunnelMode? = nil) {
+        self.mode = mode
+        self.tunnelMode = tunnelMode
+    }
+}
+
+public struct SelectNodeParams: Encodable, Sendable {
+    public let group: String
+    public let node: String
+    public init(group: String = ProtocolV1.defaultProxyGroup, node: String) {
+        self.group = group
+        self.node = node
+    }
+}
+
+public struct TestDelaysParams: Encodable, Sendable {
+    public let url: String?
+    public let nodes: [String]?
+    public init(url: String? = nil, nodes: [String]? = nil) {
+        self.url = url
+        self.nodes = nodes
+    }
+}
+
+public struct DelayReport: Codable, Sendable {
+    public let delays: [String: Int]
+}
+
+public struct TailnetListResult: Codable, Sendable {
+    public let systemAvailable: Bool
+    public let activeId: String?
+    public let profiles: [TailnetProfile]
+}
+
+public struct AddEmbeddedTailnetParams: Encodable, Sendable {
+    public let name: String
+    public let hostname: String?
+    public let authKey: String?
+    public let controlUrl: String?
+    public let acceptRoutes: Bool
+    public let exitNode: String?
+    public let exitNodeAllowLanAccess: Bool
+    public let subnetRoutes: [String]?
+
+    public init(
+        name: String,
+        hostname: String? = nil,
+        authKey: String? = nil,
+        controlUrl: String? = nil,
+        acceptRoutes: Bool = true,
+        exitNode: String? = nil,
+        exitNodeAllowLanAccess: Bool = false,
+        subnetRoutes: [String]? = nil
+    ) {
+        self.name = name
+        self.hostname = hostname
+        self.authKey = authKey
+        self.controlUrl = controlUrl
+        self.acceptRoutes = acceptRoutes
+        self.exitNode = exitNode
+        self.exitNodeAllowLanAccess = exitNodeAllowLanAccess
+        self.subnetRoutes = subnetRoutes
+    }
+}
+
+public struct TailnetIDParams: Encodable, Sendable {
+    public let id: String
+    public init(id: String) { self.id = id }
+}
+
+public struct DiagResult: Codable, Sendable {
+    public let ok: Bool
+    public let rttMs: Int64
+    public let clientIp: String?
+    public let ipFamily: String?
+    public let geo: String?
+    public let isExitIp: Bool
+    public let serverTimeIso: String?
+    public let errorMessage: String?
 }
 
 public struct RPCRequest<P: Encodable>: Encodable {
@@ -98,9 +223,16 @@ public struct RPCRequest<P: Encodable>: Encodable {
     }
 }
 
-public struct RPCError: Codable, Error, Sendable {
+public struct RPCError: Codable, Error, LocalizedError, Sendable {
     public let code: String
     public let message: String
+
+    public init(code: String, message: String) {
+        self.code = code
+        self.message = message
+    }
+
+    public var errorDescription: String? { message }
 }
 
 public struct RPCResponse<R: Decodable>: Decodable {
@@ -108,4 +240,18 @@ public struct RPCResponse<R: Decodable>: Decodable {
     public let version: String
     public let result: R?
     public let error: RPCError?
+}
+
+public enum ByteFormat {
+    public static func human(_ bytes: Int64) -> String {
+        let value = Double(max(0, bytes))
+        let units = ["B", "KB", "MB", "GB", "TB"]
+        var scaled = value
+        var idx = 0
+        while scaled >= 1024 && idx < units.count - 1 {
+            scaled /= 1024
+            idx += 1
+        }
+        return idx == 0 ? "\(Int(scaled)) B" : String(format: "%.1f %@", scaled, units[idx])
+    }
 }

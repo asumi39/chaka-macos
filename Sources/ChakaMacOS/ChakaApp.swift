@@ -1,76 +1,103 @@
-import SwiftUI
+import AppKit
 import ChakaKit
+import SwiftUI
 
 @main
 struct ChakaApp: App {
-    @State private var connected = false
-    @State private var activeTailnet: String? = nil
+    @State private var store = AppStore()
 
     var body: some Scene {
-        MenuBarExtra("Chaka", systemImage: traySymbolName) {
-            Toggle(connected ? "Connected" : "Disconnected", isOn: $connected)
-            Divider()
-            Menu("Tailnet") {
-                Button("Off") { activeTailnet = nil }
-                Button("Home (embedded)") { activeTailnet = "home" }
-            }
-            Divider()
-            Button("Quit Chaka") { NSApplication.shared.terminate(nil) }
+        MenuBarExtra {
+            MenuBarContent(store: store)
+        } label: {
+            Image(nsImage: TrayIconLoader.image(for: store.trayState))
+                .accessibilityLabel("Chaka")
         }
+        .menuBarExtraStyle(.menu)
 
-        WindowGroup("Chaka") {
-            ContentView(connected: $connected, activeTailnet: $activeTailnet)
-                .frame(minWidth: 340, minHeight: 460)
+        Window("Chaka", id: "main") {
+            MainView(store: store)
+                .frame(minWidth: 360, idealWidth: 390, maxWidth: 460, minHeight: 500, idealHeight: 580)
+                .task {
+                    await store.start()
+                }
+                .onOpenURL { url in
+                    Task { await store.handleOpenURL(url) }
+                }
         }
-        .windowResizability(.contentSize)
-    }
-
-    private var traySymbolName: String {
-        guard connected else { return "square" }
-        return activeTailnet == nil ? "square.fill" : "square.inset.filled"
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 390, height: 580)
     }
 }
 
-struct ContentView: View {
-    @Binding var connected: Bool
-    @Binding var activeTailnet: String?
+private struct MenuBarContent: View {
+    @Bindable var store: AppStore
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Chaka")
-                        .font(.title2.weight(.semibold))
-                    Text(connected ? (activeTailnet == nil ? "Proxy Active" : "Proxy + Tailnet") : "Disconnected")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Toggle("", isOn: $connected)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-            }
+        Text(store.statusSubtitle)
+            .font(.caption)
 
-            Divider()
+        Divider()
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Tailnet")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                HStack {
-                    Button("Off") { activeTailnet = nil }
-                        .buttonStyle(.bordered)
-                    Button("Home") { activeTailnet = "home" }
-                        .buttonStyle(.bordered)
-                }
-            }
-
-            Spacer()
-
-            Text("Protocol v\(ProtocolV1.version) · Less is More")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+        Button(store.isConnected ? "Disconnect" : "Connect") {
+            Task { await store.toggleConnection() }
         }
-        .padding(20)
+        .disabled(!store.isBound || store.isBusy)
+
+        if let groups = store.state?.groups, !groups.isEmpty {
+            Menu("Nodes") {
+                ForEach(groups) { group in
+                    Section(group.label) {
+                        ForEach(group.nodes) { node in
+                            Button {
+                                Task { await store.selectNode(node.name) }
+                            } label: {
+                                if store.state?.selectedNode == node.name {
+                                    Text("✓ \(node.name)")
+                                } else {
+                                    Text(node.name)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Menu("Tailnet") {
+            Button {
+                Task { await store.switchTailnet(id: nil) }
+            } label: {
+                Text(store.state?.activeTailnetId == nil ? "✓ Off" : "Off")
+            }
+
+            if let tailnets = store.state?.tailnets, !tailnets.isEmpty {
+                Divider()
+                ForEach(tailnets) { ts in
+                    Button {
+                        Task { await store.switchTailnet(id: ts.id) }
+                    } label: {
+                        let suffix = ts.driver == .system ? " (System)" : ""
+                        let prefix = ts.active ? "✓ " : ""
+                        Text("\(prefix)\(ts.name)\(suffix)")
+                    }
+                }
+            }
+        }
+
+        Divider()
+
+        Button("Open Chaka") {
+            openWindow(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        .keyboardShortcut("o")
+
+        Button("Quit Chaka") {
+            store.shutdown()
+            NSApplication.shared.terminate(nil)
+        }
+        .keyboardShortcut("q")
     }
 }

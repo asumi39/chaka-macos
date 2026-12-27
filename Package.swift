@@ -12,6 +12,11 @@ let package = Package(
         .target(name: "ChakaKit"),
         .executableTarget(
             name: "ChakaMacOS",
+            dependencies: ["ChakaKit"],
+            resources: [.process("Resources")]
+        ),
+        .testTarget(
+            name: "ChakaKitTests",
             dependencies: ["ChakaKit"]
         ),
     ]
