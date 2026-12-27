@@ -88,7 +88,7 @@ public struct AccountInfo: Codable, Sendable, Equatable {
 
     public var displayName: String {
         if let code, !code.isEmpty { return code }
-        return "asumi"
+        return "Chaka"
     }
 }
 

@@ -345,7 +345,7 @@ struct SettingsSheet: View {
 
                                 if let v = store.versionInfo {
                                     Divider().overlay(ChakaTheme.hairline)
-                                    infoRow(l10n.text(.service), "cdn.asumi.xyz")
+                                    infoRow(l10n.text(.service), "Chaka · cdn.asumi.xyz")
 
                                     Button {
                                         if reduceMotion {
