@@ -3,31 +3,29 @@ import ChakaKit
 import SwiftUI
 
 /// Dedicated native `cdn.asumi.xyz` sign-in view.
-/// Zero server URL fields, zero generic subscription/YAML terminology.
+/// Zero server URL fields, zero decorative glows, crisp Obsidian Indigo restraint.
 struct SignInView: View {
-    @Bindable var store: AppStore
+    let store: AppStore
     @State private var pass = ""
     @FocusState private var fieldFocused: Bool
 
+    private var canSubmit: Bool {
+        !pass.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.isBusy
+    }
+
     var body: some View {
-        VStack(spacing: 24) {
+        VStack(spacing: 22) {
             Spacer(minLength: 8)
 
-            VStack(spacing: 14) {
-                ZStack {
-                    Circle()
-                        .fill(ChakaTheme.cobalt.opacity(0.22))
-                        .frame(width: 96, height: 96)
-                        .blur(radius: 18)
-                    ChakanaEmblem(trayState: .proxy, size: 58)
-                }
+            VStack(spacing: 12) {
+                ChakanaEmblem(trayState: .proxy, size: 50)
 
-                VStack(spacing: 5) {
+                VStack(spacing: 4) {
                     Text("Chaka")
-                        .font(.system(size: 26, weight: .semibold, design: .rounded))
+                        .font(.system(size: 22, weight: .semibold))
                         .foregroundStyle(ChakaTheme.porcelain)
-                    Text("Sign in with your personal access pass")
-                        .font(.system(size: 13))
+                    Text("Enter your personal access pass")
+                        .font(.system(size: 12))
                         .foregroundStyle(ChakaTheme.muted)
                 }
             }
@@ -46,22 +44,19 @@ struct SignInView: View {
                             pass = clip.trimmingCharacters(in: .whitespacesAndNewlines)
                         }
                     }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(ChakaTheme.glacier)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(ChakaTheme.glacier.opacity(0.14)))
+                    .buttonStyle(ChakaTextButtonStyle())
+                    .font(.system(size: 12, weight: .medium))
+                    .help("Paste from clipboard")
                 }
-                .padding(.horizontal, 13)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 12)
+                .frame(height: 38)
                 .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.white.opacity(0.06))
+                    RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                        .fill(ChakaTheme.surface)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(fieldFocused ? ChakaTheme.cobalt.opacity(0.75) : ChakaTheme.hairline, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                        .strokeBorder(fieldFocused ? ChakaTheme.cobalt : ChakaTheme.hairlineStrong, lineWidth: fieldFocused ? 1.5 : 1)
                 )
 
                 Button(action: submit) {
@@ -72,41 +67,26 @@ struct SignInView: View {
                                 .tint(.white)
                         }
                         Text("Continue")
-                            .font(.system(size: 13.5, weight: .semibold))
+                            .font(.system(size: 13, weight: .semibold))
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [ChakaTheme.cobalt, Color(red: 0.22, green: 0.36, blue: 0.68)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                    )
-                    .foregroundStyle(.white)
                 }
-                .buttonStyle(.plain)
-                .disabled(pass.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isBusy)
+                .buttonStyle(ChakaPrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canSubmit)
 
-                if let err = store.errorMessage, !err.isEmpty {
+                if let err = store.visibleError {
                     Text(err)
                         .font(.system(size: 11.5))
                         .foregroundStyle(ChakaTheme.danger)
                         .multilineTextAlignment(.center)
+                        .textSelection(.enabled)
                 }
             }
 
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(ChakaTheme.positive.opacity(0.85))
-                    .frame(width: 5, height: 5)
-                Text("cdn.asumi.xyz · Tap “Sign in to Chaka” on your invite page")
-                    .font(.system(size: 11))
-                    .foregroundStyle(ChakaTheme.faint)
-            }
+            Text("Open your invite page on cdn.asumi.xyz to sign in automatically.")
+                .font(.system(size: 11))
+                .foregroundStyle(ChakaTheme.faint)
+                .multilineTextAlignment(.center)
 
             Spacer(minLength: 8)
         }
@@ -117,6 +97,7 @@ struct SignInView: View {
     }
 
     private func submit() {
+        guard canSubmit else { return }
         Task {
             _ = await store.signIn(accessPass: pass)
         }

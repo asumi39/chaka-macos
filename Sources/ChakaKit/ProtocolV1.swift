@@ -63,6 +63,11 @@ public struct Quota: Codable, Sendable, Equatable {
 
     public var usedLabel: String { ByteFormat.human(usedBytes) }
     public var totalLabel: String { isUnlimited ? "Unlimited" : ByteFormat.human(totalBytes) }
+    public var remainingLabel: String { ByteFormat.human(max(0, totalBytes - usedBytes)) }
+    public var percentLabel: String {
+        guard !isUnlimited else { return "—" }
+        return "\(Int((fraction * 100).rounded()))%"
+    }
 
     public var expiryDate: Date? {
         expireUnix > 0 ? Date(timeIntervalSince1970: TimeInterval(expireUnix)) : nil
@@ -114,6 +119,29 @@ public struct NodeItem: Codable, Identifiable, Sendable, Equatable {
 
     public var isEncrypted: Bool {
         encrypted ?? false
+    }
+
+    /// Subtitle with duplicate encryption markers stripped so the row shows encryption once.
+    public var cleanSubtitle: String {
+        var s = displaySubtitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return "" }
+        if isEncrypted {
+            let markers = [" · PQC", " • PQC", " - PQC", " PQC"]
+            for m in markers where s.hasSuffix(m) {
+                s = String(s.dropLast(m.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if s.uppercased() == "PQC" {
+                return ""
+            }
+        }
+        return s
+    }
+
+    /// Short inline cue for compact single-line rows (only shown when it adds differentiation).
+    public var compactTag: String? {
+        if tier?.lowercased() == "cdn" { return "Relay" }
+        if tier?.lowercased() == "residential" || tier?.lowercased() == "resi" { return "Residential" }
+        return nil
     }
 }
 
@@ -168,6 +196,23 @@ public struct StateSnapshot: Codable, Sendable, Equatable {
             }
         }
         return nil
+    }
+
+    /// Compares all UI-relevant fields while ignoring `updatedAtUnix` heartbeat ticks
+    /// so background polling avoids redundant SwiftUI view invalidations.
+    public func isSemanticallyEqual(to other: StateSnapshot) -> Bool {
+        connected == other.connected
+            && trayState == other.trayState
+            && mode == other.mode
+            && tunnelMode == other.tunnelMode
+            && tunPrivileged == other.tunPrivileged
+            && selectedNode == other.selectedNode
+            && account == other.account
+            && groups == other.groups
+            && tailnets == other.tailnets
+            && activeTailnetId == other.activeTailnetId
+            && systemTailscaleAvailable == other.systemTailscaleAvailable
+            && lastError == other.lastError
     }
 }
 

@@ -1,10 +1,18 @@
 import Foundation
 import Observation
 
+/// Startup phase separating bootstrap loading/failure from a signed-out state.
+public enum BootstrapPhase: Equatable, Sendable {
+    case loading
+    case failed(String)
+    case ready
+}
+
 /// Centralized observable store shared 1:1 by the Main Window and Menu Bar Popover.
 @MainActor
 @Observable
 public final class AppStore {
+    public var bootstrapPhase: BootstrapPhase = .loading
     public var state: StateSnapshot?
     public var versionInfo: VersionInfo?
     public var delays: [String: Int] = [:]
@@ -13,6 +21,7 @@ public final class AppStore {
     public var isTestingDelays = false
     public var errorMessage: String?
     public var lastDiag: DiagResult?
+    public var settingsTrigger: Int = 0
 
     public let transport: any CoreTransport
     private let daemonManager: DaemonManager
@@ -31,31 +40,57 @@ public final class AppStore {
     public var isBound: Bool { state?.account.bound ?? false }
 
     public var statusTitle: String {
-        if isBootstrapping { return "Connecting Core" }
+        if isBootstrapping && state == nil { return "Connecting" }
         guard let s = state else { return "Offline" }
-        if !s.connected { return "Disconnected" }
-        if let ts = s.activeTailnet {
-            return "Connected · \(ts.name)"
-        }
-        return "Connected"
+        return s.connected ? "Connected" : "Disconnected"
+    }
+
+    public var activeTailnetName: String? {
+        state?.activeTailnet?.name
+    }
+
+    public var activeModeLabel: String {
+        guard let s = state else { return "System Proxy" }
+        return s.tunnelMode == .tun ? "TUN" : "System Proxy"
+    }
+
+    public var activeLineDelay: Int? {
+        guard let item = state?.selectedNodeItem else { return nil }
+        let d = delays[item.name] ?? item.delayMs
+        return (d ?? 0) != 0 ? d : nil
     }
 
     public var statusSubtitle: String {
-        guard let s = state else { return "Waiting for daemon" }
-        if !s.connected {
-            return s.selectedNodeItem.map { "Ready · \($0.displayTitle)" } ?? "Tap to connect"
-        }
+        guard let s = state else { return "Waiting for service" }
         if let item = s.selectedNodeItem {
             let prefix = item.flag.isEmpty ? "" : "\(item.flag) "
-            let modeTag = s.tunnelMode == .tun ? "TUN" : "System Proxy"
-            return "\(prefix)\(item.displayTitle) · \(modeTag)"
+            return "\(prefix)\(item.displayTitle)"
+        }
+        if !s.connected {
+            return "Click to connect"
         }
         return s.selectedNode.isEmpty ? "Protected" : s.selectedNode
     }
 
-    public func start() async {
+    public var visibleError: String? {
+        if let err = errorMessage, !err.isEmpty { return err }
+        if let daemonErr = state?.lastError, !daemonErr.isEmpty { return daemonErr }
+        return nil
+    }
+
+    public func requestSettings() {
+        settingsTrigger += 1
+    }
+
+    public func start(force: Bool = false) async {
+        if !force && bootstrapPhase == .ready && state != nil && pollTask != nil {
+            return
+        }
         guard !isBootstrapping else { return }
         isBootstrapping = true
+        if state == nil {
+            bootstrapPhase = .loading
+        }
         errorMessage = nil
         defer { isBootstrapping = false }
 
@@ -65,9 +100,13 @@ public final class AppStore {
             let info = try await daemonManager.ensureRunning(transport: socketTransport, stub: stub)
             self.versionInfo = info
             self.state = try await transport.fetchState()
+            self.bootstrapPhase = .ready
             startPolling()
         } catch {
             self.errorMessage = error.localizedDescription
+            if self.state == nil {
+                self.bootstrapPhase = .failed(error.localizedDescription)
+            }
         }
     }
 
@@ -81,17 +120,23 @@ public final class AppStore {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
-                guard let self else { return }
+                do {
+                    try await Task.sleep(for: .seconds(5))
+                } catch {
+                    break
+                }
+                guard let self, !Task.isCancelled else { break }
                 await self.refreshStateSilently()
             }
         }
     }
 
     public func refreshStateSilently() async {
-        if let snap = try? await transport.fetchState() {
-            self.state = snap
+        guard let snap = try? await transport.fetchState() else { return }
+        if let current = self.state, current.isSemanticallyEqual(to: snap) {
+            return
         }
+        self.state = snap
     }
 
     public func toggleConnection() async {
@@ -101,6 +146,13 @@ public final class AppStore {
             } else {
                 self.state = try await self.transport.connect()
             }
+        }
+    }
+
+    public func disconnectIfConnected() async {
+        guard isConnected else { return }
+        await runAction {
+            self.state = try await self.transport.disconnect()
         }
     }
 
@@ -140,7 +192,7 @@ public final class AppStore {
         await runAction {
             if tunnelMode == .tun && !(self.state?.isTunPrivileged ?? false) {
                 guard let sockTransport = self.transport as? DaemonSocketTransport else {
-                    throw RPCError(code: "tun_unavailable", message: "TUN elevation requires the desktop daemon transport")
+                    throw RPCError(code: "tun_unavailable", message: "All-app routing requires the desktop service")
                 }
                 let info = try await self.daemonManager.installPrivilegedService(transport: sockTransport)
                 self.versionInfo = info
@@ -178,7 +230,7 @@ public final class AppStore {
     }
 
     public func testDelays() async {
-        guard !isTestingDelays else { return }
+        guard !isTestingDelays, isConnected else { return }
         isTestingDelays = true
         defer { isTestingDelays = false }
         do {
@@ -229,6 +281,7 @@ public final class AppStore {
 
     @discardableResult
     private func runAction(_ body: @escaping () async throws -> Void) async -> Bool {
+        guard !isBusy else { return false }
         isBusy = true
         errorMessage = nil
         defer { isBusy = false }

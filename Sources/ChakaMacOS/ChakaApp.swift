@@ -2,20 +2,21 @@ import AppKit
 import ChakaKit
 import SwiftUI
 
+@MainActor
 final class ChakaAppDelegate: NSObject, NSApplicationDelegate {
     var onReopen: (() -> Void)?
     var onTerminate: (() -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag {
             onReopen?()
         }
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         return true
     }
 
@@ -32,11 +33,55 @@ struct ChakaApp: App {
     var body: some Scene {
         Window("Chaka", id: "main") {
             MainWindowHost(store: store, appDelegate: appDelegate)
-                .frame(minWidth: 370, idealWidth: 390, maxWidth: 440, minHeight: 560, idealHeight: 640)
+                .frame(minWidth: 370, idealWidth: 390, maxWidth: 440, minHeight: 636, idealHeight: 636, maxHeight: 900)
         }
         .windowStyle(.hiddenTitleBar)
-        .windowResizability(.contentMinSize)
-        .defaultSize(width: 390, height: 640)
+        .windowResizability(.contentSize)
+        .defaultSize(width: 390, height: 636)
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") {
+                    store.requestSettings()
+                }
+                .keyboardShortcut(",", modifiers: .command)
+                .disabled(!store.isBound)
+            }
+            CommandMenu("Connection") {
+                Button(store.isConnected ? "Disconnect" : "Connect") {
+                    Task { await store.toggleConnection() }
+                }
+                .keyboardShortcut("p", modifiers: .command)
+                .disabled(!store.isBound || store.isBusy)
+
+                Button("Disconnect") {
+                    Task { await store.disconnectIfConnected() }
+                }
+                .keyboardShortcut(".", modifiers: .command)
+                .disabled(!store.isConnected || store.isBusy)
+
+                Divider()
+
+                Button("Smart Mode") {
+                    Task { await store.setMode(.rule) }
+                }
+                .keyboardShortcut("1", modifiers: .command)
+                .disabled(!store.isBound || store.isBusy)
+
+                Button("Global Mode") {
+                    Task { await store.setMode(.global) }
+                }
+                .keyboardShortcut("2", modifiers: .command)
+                .disabled(!store.isBound || store.isBusy)
+
+                Divider()
+
+                Button("Refresh Usage") {
+                    Task { await store.refreshAccount() }
+                }
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(!store.isBound || store.isBusy)
+            }
+        }
 
         // Unified popover panel sharing ChakaSurface 1:1 with the Main Window.
         MenuBarExtra {
@@ -45,22 +90,27 @@ struct ChakaApp: App {
         } label: {
             Image(nsImage: TrayIconLoader.image(for: store.trayState))
                 .accessibilityLabel("Chaka")
+                .accessibilityValue(store.statusTitle)
         }
         .menuBarExtraStyle(.window)
     }
 }
 
 private struct MainWindowHost: View {
-    @Bindable var store: AppStore
+    let store: AppStore
     let appDelegate: ChakaAppDelegate
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         ChakaSurface(store: store, isPopover: false)
             .onAppear {
-                appDelegate.onReopen = { openWindow(id: "main") }
-                appDelegate.onTerminate = { store.shutdown() }
-                NSApp.activate(ignoringOtherApps: true)
+                if appDelegate.onReopen == nil {
+                    appDelegate.onReopen = { openWindow(id: "main") }
+                }
+                if appDelegate.onTerminate == nil {
+                    appDelegate.onTerminate = { store.shutdown() }
+                }
+                NSApp.activate()
             }
             .task {
                 await store.start()
@@ -72,7 +122,7 @@ private struct MainWindowHost: View {
 }
 
 private struct PopoverHost: View {
-    @Bindable var store: AppStore
+    let store: AppStore
     let appDelegate: ChakaAppDelegate
     @Environment(\.openWindow) private var openWindow
 
@@ -82,7 +132,7 @@ private struct PopoverHost: View {
             isPopover: true,
             onOpenMainWindow: {
                 openWindow(id: "main")
-                NSApp.activate(ignoringOtherApps: true)
+                NSApp.activate()
             },
             onQuit: {
                 store.shutdown()
@@ -90,8 +140,15 @@ private struct PopoverHost: View {
             }
         )
         .onAppear {
-            appDelegate.onReopen = { openWindow(id: "main") }
-            appDelegate.onTerminate = { store.shutdown() }
+            if appDelegate.onReopen == nil {
+                appDelegate.onReopen = { openWindow(id: "main") }
+            }
+            if appDelegate.onTerminate == nil {
+                appDelegate.onTerminate = { store.shutdown() }
+            }
+        }
+        .task {
+            await store.start()
         }
     }
 }

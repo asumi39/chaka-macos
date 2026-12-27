@@ -1,127 +1,180 @@
 import ChakaKit
 import SwiftUI
 
-/// Compact monthly quota card with smooth native 14-day traffic sparkline.
+/// Quiet, data-honest monthly quota card with a flat solid bar and scaled 14-day column strip.
 struct TrafficSparklineCard: View {
     let account: AccountInfo
     let isBusy: Bool
     let onRefresh: () -> Void
 
+    @State private var hoveredDayIndex: Int? = nil
+
     var body: some View {
         let q = account.quota
         let series = account.dailyTraffic ?? []
+        let barColor: Color = q.isOverQuota
+            ? ChakaTheme.danger
+            : (q.fraction >= 0.85 ? ChakaTheme.warning : ChakaTheme.cobalt)
 
-        ChakaCard(padding: 13, cornerRadius: 15) {
-            VStack(spacing: 9) {
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(q.usedLabel)
-                                .font(.system(size: 15, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(q.isOverQuota ? ChakaTheme.danger : ChakaTheme.porcelain)
-                            Text("/ \(q.totalLabel)")
-                                .font(.system(size: 12).monospacedDigit())
-                                .foregroundStyle(ChakaTheme.muted)
-                        }
-                        Text(periodLabel(expiry: account.expiresAt))
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(ChakaTheme.faint)
-                    }
+        ChakaCard(padding: 10, cornerRadius: ChakaTheme.radiusCard) {
+            VStack(spacing: 6) {
+                // Quota headline row
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(q.usedLabel)
+                        .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(q.isOverQuota ? ChakaTheme.danger : ChakaTheme.porcelain)
+
+                    Text("/ \(q.totalLabel)")
+                        .font(.system(size: 12).monospacedDigit())
+                        .foregroundStyle(ChakaTheme.muted)
 
                     Spacer()
 
-                    if !series.isEmpty {
-                        SparklineGraph(points: series, tint: q.isOverQuota ? ChakaTheme.danger : ChakaTheme.cobalt)
-                            .frame(width: 96, height: 28)
+                    if !q.isUnlimited {
+                        Text(q.percentLabel)
+                            .font(.system(size: 11, weight: .medium).monospacedDigit())
+                            .foregroundStyle(q.isOverQuota ? ChakaTheme.danger : ChakaTheme.faint)
                     }
 
-                    Button(action: onRefresh) {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(ChakaTheme.muted)
-                            .frame(width: 24, height: 24)
-                            .background(Circle().fill(Color.white.opacity(0.05)))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isBusy)
-                    .help("Sync account")
+                    Button("Refresh usage", systemImage: "arrow.clockwise", action: onRefresh)
+                        .labelStyle(.iconOnly)
+                        .font(.system(size: 11, weight: .medium))
+                        .buttonStyle(ChakaIconButtonStyle(size: 22))
+                        .disabled(isBusy)
+                        .help("Refresh usage (⌘R)")
                 }
 
+                // Flat solid progress bar (zero width when usedBytes == 0, no GeometryReader)
                 if !q.isUnlimited {
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.08))
+                        .frame(height: 3)
+                        .overlay(alignment: .leading) {
                             Capsule()
-                                .fill(Color.white.opacity(0.08))
-                            Capsule()
-                                .fill(
-                                    LinearGradient(
-                                        colors: q.isOverQuota
-                                            ? [ChakaTheme.danger, ChakaTheme.warning]
-                                            : [ChakaTheme.cobalt, ChakaTheme.glacier],
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    )
-                                )
-                                .frame(width: max(4, geo.size.width * q.fraction))
+                                .fill(barColor)
+                                .scaleEffect(x: q.usedBytes == 0 ? 0 : max(0.004, q.fraction), y: 1, anchor: .leading)
                         }
-                    }
-                    .frame(height: 4)
+                        .clipShape(Capsule())
+                        .accessibilityElement()
+                        .accessibilityLabel("Monthly quota used")
+                        .accessibilityValue("\(q.percentLabel), \(q.usedLabel) of \(q.totalLabel)")
                 }
+
+                // Honest 14-day activity columns with visible baseline & peak scale
+                DailyActivityStrip(
+                    points: series,
+                    expiry: account.expiresAt,
+                    tint: q.isOverQuota ? ChakaTheme.danger : ChakaTheme.cobalt,
+                    hoveredIndex: $hoveredDayIndex
+                )
+                .padding(.top, 2)
             }
         }
-    }
-
-    private func periodLabel(expiry: String?) -> String {
-        if let expiry, !expiry.isEmpty {
-            return "Monthly UTC · Expires \(expiry)"
-        }
-        return "Monthly UTC usage"
     }
 }
 
-private struct SparklineGraph: View {
+private struct DailyActivityStrip: View {
     let points: [DailyTrafficPoint]
+    let expiry: String?
     let tint: Color
+    @Binding var hoveredIndex: Int?
 
     var body: some View {
-        Canvas { context, size in
-            let values = points.map { Double(max(0, $0.totalBytes)) }
-            guard let peak = values.max(), peak > 0 else { return }
+        let peak = points.map { max(0, $0.totalBytes) }.max() ?? 0
+        let slots = normalizedSlots(points)
 
-            let stepX = values.count > 1 ? size.width / CGFloat(values.count - 1) : size.width
-            var line = Path()
-            var area = Path()
+        VStack(spacing: 3) {
+            ZStack(alignment: .bottom) {
+                // Visible zero baseline
+                Rectangle()
+                    .fill(ChakaTheme.hairline)
+                    .frame(height: 1)
 
-            for (i, val) in values.enumerated() {
-                let x = values.count > 1 ? CGFloat(i) * stepX : size.width * 0.5
-                let norm = CGFloat(val / peak)
-                let y = size.height - (norm * (size.height - 4)) - 2
-                if i == 0 {
-                    line.move(to: CGPoint(x: x, y: y))
-                    area.move(to: CGPoint(x: x, y: size.height))
-                    area.addLine(to: CGPoint(x: x, y: y))
-                } else {
-                    line.addLine(to: CGPoint(x: x, y: y))
-                    area.addLine(to: CGPoint(x: x, y: y))
+                HStack(alignment: .bottom, spacing: 3) {
+                    ForEach(Array(slots.enumerated()), id: \.offset) { idx, item in
+                        let bytes = max(0, item?.totalBytes ?? 0)
+                        let ratio = peak > 0 ? CGFloat(Double(bytes) / Double(peak)) : 0
+                        let barHeight = bytes > 0 ? max(2, 13 * ratio) : 1
+                        let isHovered = hoveredIndex == idx
+
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            UnevenRoundedRectangle(
+                                topLeadingRadius: bytes > 0 ? 1.5 : 0,
+                                bottomLeadingRadius: 0,
+                                bottomTrailingRadius: 0,
+                                topTrailingRadius: bytes > 0 ? 1.5 : 0
+                            )
+                            .fill(
+                                bytes > 0
+                                    ? (isHovered ? tint : tint.opacity(0.68))
+                                    : Color.white.opacity(isHovered ? 0.25 : 0.08)
+                            )
+                            .frame(height: barHeight)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: 14)
+                        .contentShape(Rectangle())
+                        .onHover { hovering in
+                            if hovering {
+                                hoveredIndex = idx
+                            } else if hoveredIndex == idx {
+                                hoveredIndex = nil
+                            }
+                        }
+                    }
                 }
+                .frame(height: 14)
             }
-            if values.count == 1 {
-                let y = size.height - CGFloat(values[0] / peak) * (size.height - 4) - 2
-                line.addLine(to: CGPoint(x: size.width, y: y))
-                area.addLine(to: CGPoint(x: size.width, y: y))
-            }
-            area.addLine(to: CGPoint(x: size.width, y: size.height))
-            area.closeSubpath()
+            .frame(height: 14)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("14-day traffic activity")
+            .accessibilityValue(peak > 0 ? "Peak daily usage \(ByteFormat.human(peak))" : "No recent usage")
 
-            context.fill(
-                area,
-                with: .linearGradient(
-                    Gradient(colors: [tint.opacity(0.32), tint.opacity(0.02)]),
-                    startPoint: .zero,
-                    endPoint: CGPoint(x: 0, y: size.height)
-                )
-            )
-            context.stroke(line, with: .color(tint.opacity(0.95)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            HStack {
+                Text(leftCaption(slots: slots))
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(hoveredIndex != nil ? ChakaTheme.muted : ChakaTheme.faint)
+                    .lineLimit(1)
+
+                Spacer()
+
+                Text(peak > 0 ? "Peak \(ByteFormat.human(peak))" : "No usage yet")
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(ChakaTheme.faint)
+                    .lineLimit(1)
+            }
         }
+    }
+
+    private func normalizedSlots(_ raw: [DailyTrafficPoint]) -> [DailyTrafficPoint?] {
+        let count = 14
+        if raw.count >= count {
+            return Array(raw.suffix(count)).map { Optional($0) }
+        }
+        let pad = Array<DailyTrafficPoint?>(repeating: nil, count: count - raw.count)
+        return pad + raw.map { Optional($0) }
+    }
+
+    private func leftCaption(slots: [DailyTrafficPoint?]) -> String {
+        if let idx = hoveredIndex, idx >= 0, idx < slots.count {
+            if let point = slots[idx] {
+                let shortDay = shortDateLabel(point.day)
+                return "\(shortDay)  \(ByteFormat.human(point.totalBytes))"
+            }
+            return "No data"
+        }
+        if let expiry, !expiry.isEmpty {
+            return "Resets \(expiry)"
+        }
+        return "This month"
+    }
+
+    private func shortDateLabel(_ raw: String) -> String {
+        // Expects YYYY-MM-DD; gracefully falls back to raw string.
+        let parts = raw.split(separator: "-")
+        if parts.count == 3 {
+            return "\(parts[1])-\(parts[2])"
+        }
+        return raw
     }
 }
