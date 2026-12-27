@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Centralized observable store powering both `MenuBarExtra` and `MainView`.
+/// Centralized observable store shared 1:1 by the Main Window and Menu Bar Popover.
 @MainActor
 @Observable
 public final class AppStore {
@@ -30,14 +30,27 @@ public final class AppStore {
     public var isConnected: Bool { state?.connected ?? false }
     public var isBound: Bool { state?.account.bound ?? false }
 
-    public var statusSubtitle: String {
-        if isBootstrapping { return "Starting core..." }
-        guard let s = state else { return "Core offline" }
+    public var statusTitle: String {
+        if isBootstrapping { return "Connecting Core" }
+        guard let s = state else { return "Offline" }
         if !s.connected { return "Disconnected" }
         if let ts = s.activeTailnet {
-            return "Proxy · \(ts.name)"
+            return "Connected · \(ts.name)"
         }
-        return s.selectedNode.isEmpty ? "Proxy Active" : "Proxy · \(s.selectedNode)"
+        return "Connected"
+    }
+
+    public var statusSubtitle: String {
+        guard let s = state else { return "Waiting for daemon" }
+        if !s.connected {
+            return s.selectedNodeItem.map { "Ready · \($0.displayTitle)" } ?? "Tap to connect"
+        }
+        if let item = s.selectedNodeItem {
+            let prefix = item.flag.isEmpty ? "" : "\(item.flag) "
+            let modeTag = s.tunnelMode == .tun ? "TUN" : "System Proxy"
+            return "\(prefix)\(item.displayTitle) · \(modeTag)"
+        }
+        return s.selectedNode.isEmpty ? "Protected" : s.selectedNode
     }
 
     public func start() async {
@@ -88,6 +101,10 @@ public final class AppStore {
                 self.state = try await self.transport.connect()
             }
         }
+    }
+
+    public func signIn(accessPass: String) async -> Bool {
+        await bindAccount(accessPass)
     }
 
     public func bindAccount(_ input: String) async -> Bool {
@@ -173,8 +190,11 @@ public final class AppStore {
     }
 
     public func handleOpenURL(_ url: URL) async {
-        guard url.scheme?.lowercased() == "asumi", url.host?.lowercased() == "bind" else { return }
-        _ = await bindAccount(url.absoluteString)
+        let scheme = url.scheme?.lowercased()
+        let host = url.host?.lowercased()
+        if (scheme == "chaka" && host == "auth") || (scheme == "asumi" && host == "bind") {
+            _ = await signIn(accessPass: url.absoluteString)
+        }
     }
 
     @discardableResult

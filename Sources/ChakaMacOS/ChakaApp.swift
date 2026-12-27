@@ -30,31 +30,33 @@ struct ChakaApp: App {
     @State private var store = AppStore()
 
     var body: some Scene {
-        // Place Window BEFORE MenuBarExtra so macOS opens the main window on launch.
         Window("Chaka", id: "main") {
-            WindowHost(store: store, appDelegate: appDelegate)
-                .frame(minWidth: 360, idealWidth: 390, maxWidth: 460, minHeight: 500, idealHeight: 580)
+            MainWindowHost(store: store, appDelegate: appDelegate)
+                .frame(minWidth: 370, idealWidth: 390, maxWidth: 440, minHeight: 560, idealHeight: 640)
         }
+        .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
-        .defaultSize(width: 390, height: 580)
+        .defaultSize(width: 390, height: 640)
 
+        // Unified popover panel sharing ChakaSurface 1:1 with the Main Window.
         MenuBarExtra {
-            MenuBarContent(store: store, appDelegate: appDelegate)
+            PopoverHost(store: store, appDelegate: appDelegate)
+                .frame(width: 360, height: 560)
         } label: {
             Image(nsImage: TrayIconLoader.image(for: store.trayState))
                 .accessibilityLabel("Chaka")
         }
-        .menuBarExtraStyle(.menu)
+        .menuBarExtraStyle(.window)
     }
 }
 
-private struct WindowHost: View {
+private struct MainWindowHost: View {
     @Bindable var store: AppStore
     let appDelegate: ChakaAppDelegate
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        MainView(store: store)
+        ChakaSurface(store: store, isPopover: false)
             .onAppear {
                 appDelegate.onReopen = { openWindow(id: "main") }
                 appDelegate.onTerminate = { store.shutdown() }
@@ -69,76 +71,24 @@ private struct WindowHost: View {
     }
 }
 
-private struct MenuBarContent: View {
+private struct PopoverHost: View {
     @Bindable var store: AppStore
     let appDelegate: ChakaAppDelegate
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Text(store.statusSubtitle)
-            .font(.caption)
-
-        Divider()
-
-        Button(store.isConnected ? "Disconnect" : "Connect") {
-            Task { await store.toggleConnection() }
-        }
-        .disabled(!store.isBound || store.isBusy)
-
-        if let groups = store.state?.groups, !groups.isEmpty {
-            Menu("Nodes") {
-                ForEach(groups) { group in
-                    Section(group.label) {
-                        ForEach(group.nodes) { node in
-                            Button {
-                                Task { await store.selectNode(node.name) }
-                            } label: {
-                                if store.state?.selectedNode == node.name {
-                                    Text("✓ \(node.name)")
-                                } else {
-                                    Text(node.name)
-                                }
-                            }
-                        }
-                    }
-                }
+        ChakaSurface(
+            store: store,
+            isPopover: true,
+            onOpenMainWindow: {
+                openWindow(id: "main")
+                NSApp.activate(ignoringOtherApps: true)
+            },
+            onQuit: {
+                store.shutdown()
+                NSApplication.shared.terminate(nil)
             }
-        }
-
-        Menu("Tailnet") {
-            Button {
-                Task { await store.switchTailnet(id: nil) }
-            } label: {
-                Text(store.state?.activeTailnetId == nil ? "✓ Off" : "Off")
-            }
-
-            if let tailnets = store.state?.tailnets, !tailnets.isEmpty {
-                Divider()
-                ForEach(tailnets) { ts in
-                    Button {
-                        Task { await store.switchTailnet(id: ts.id) }
-                    } label: {
-                        let suffix = ts.driver == .system ? " (System)" : ""
-                        let prefix = ts.active ? "✓ " : ""
-                        Text("\(prefix)\(ts.name)\(suffix)")
-                    }
-                }
-            }
-        }
-
-        Divider()
-
-        Button("Open Chaka") {
-            openWindow(id: "main")
-            NSApp.activate(ignoringOtherApps: true)
-        }
-        .keyboardShortcut("o")
-
-        Button("Quit Chaka") {
-            store.shutdown()
-            NSApplication.shared.terminate(nil)
-        }
-        .keyboardShortcut("q")
+        )
         .onAppear {
             appDelegate.onReopen = { openWindow(id: "main") }
             appDelegate.onTerminate = { store.shutdown() }

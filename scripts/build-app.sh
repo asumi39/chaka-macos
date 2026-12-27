@@ -67,9 +67,10 @@ cat > "$CONTENTS/Info.plist" <<'PLIST'
     <array>
         <dict>
             <key>CFBundleURLName</key>
-            <string>xyz.asumi.chaka.bind</string>
+            <string>xyz.asumi.chaka.auth</string>
             <key>CFBundleURLSchemes</key>
             <array>
+                <string>chaka</string>
                 <string>asumi</string>
             </array>
         </dict>

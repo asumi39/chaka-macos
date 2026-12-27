@@ -38,6 +38,14 @@ public struct VersionInfo: Codable, Sendable, Equatable {
     public let kernelMode: String
 }
 
+public struct DailyTrafficPoint: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { day }
+    public let day: String
+    public let uploadBytes: Int64
+    public let downloadBytes: Int64
+    public var totalBytes: Int64 { uploadBytes + downloadBytes }
+}
+
 public struct Quota: Codable, Sendable, Equatable {
     public let uploadBytes: Int64
     public let downloadBytes: Int64
@@ -63,17 +71,50 @@ public struct Quota: Codable, Sendable, Equatable {
 
 public struct AccountInfo: Codable, Sendable, Equatable {
     public let bound: Bool
+    public let code: String?
+    public let expiresAt: String?
     public let baseUrl: String?
     public let title: String?
+    public let configEtag: String?
     public let updateIntervalSecs: Int?
     public let lastRefreshUnix: Int64?
     public let quota: Quota
+    public let dailyTraffic: [DailyTrafficPoint]?
+
+    public var displayName: String {
+        if let code, !code.isEmpty { return code }
+        return "asumi"
+    }
 }
 
 public struct NodeItem: Codable, Identifiable, Sendable, Equatable {
     public var id: String { name }
     public let name: String
+    public let title: String?
+    public let subtitle: String?
+    public let region: String?
+    public let regionFlag: String?
+    public let tier: String?
+    public let `protocol`: String?
+    public let encrypted: Bool?
     public let delayMs: Int?
+
+    public var displayTitle: String {
+        if let title, !title.isEmpty { return title }
+        return name
+    }
+
+    public var displaySubtitle: String {
+        subtitle ?? ""
+    }
+
+    public var flag: String {
+        regionFlag ?? ""
+    }
+
+    public var isEncrypted: Bool {
+        encrypted ?? false
+    }
 }
 
 public struct NodeGroup: Codable, Identifiable, Sendable, Equatable {
@@ -115,6 +156,15 @@ public struct StateSnapshot: Codable, Sendable, Equatable {
     public var activeTailnet: TailnetProfile? {
         guard let id = activeTailnetId else { return nil }
         return tailnets.first { $0.id == id }
+    }
+
+    public var selectedNodeItem: NodeItem? {
+        for group in groups {
+            if let hit = group.nodes.first(where: { $0.name == selectedNode }) {
+                return hit
+            }
+        }
+        return nil
     }
 }
 

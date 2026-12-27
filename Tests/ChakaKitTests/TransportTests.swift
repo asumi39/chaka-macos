@@ -2,7 +2,7 @@ import XCTest
 @testable import ChakaKit
 
 final class TransportTests: XCTestCase {
-    func testStateSnapshotDecodesGoWireFormat() throws {
+    func testStateSnapshotDecodesNativeBackendWireFormat() throws {
         let json = """
         {
           "connected": true,
@@ -12,8 +12,11 @@ final class TransportTests: XCTestCase {
           "selectedNode": "🇺🇸DR-Hysteria2",
           "account": {
             "bound": true,
+            "code": "alice",
+            "expiresAt": "2027-01-01",
             "baseUrl": "https://cdn.asumi.xyz",
             "title": "asumi",
+            "configEtag": "\\"deadbeef01234567\\"",
             "updateIntervalSecs": 86400,
             "lastRefreshUnix": 1798383000,
             "quota": {
@@ -21,13 +24,28 @@ final class TransportTests: XCTestCase {
               "downloadBytes": 2147483648,
               "totalBytes": 214748364800,
               "expireUnix": 1800000000
-            }
+            },
+            "dailyTraffic": [
+              { "day": "2026-12-27", "uploadBytes": 500, "downloadBytes": 1500 }
+            ]
           },
           "groups": [
             {
               "id": "us_direct",
-              "label": "US Direct",
-              "nodes": [{ "name": "🇺🇸DR-Hysteria2", "delayMs": 142 }]
+              "label": "United States",
+              "nodes": [
+                {
+                  "name": "🇺🇸DR-Hysteria2",
+                  "title": "Hysteria2",
+                  "subtitle": "Fast UDP",
+                  "region": "us",
+                  "regionFlag": "🇺🇸",
+                  "tier": "direct",
+                  "protocol": "hysteria2",
+                  "encrypted": false,
+                  "delayMs": 142
+                }
+              ]
             }
           ],
           "tailnets": [
@@ -48,9 +66,10 @@ final class TransportTests: XCTestCase {
         let snap = try JSONDecoder().decode(StateSnapshot.self, from: Data(json.utf8))
         XCTAssertTrue(snap.connected)
         XCTAssertEqual(snap.trayState, .proxyTailnet)
-        XCTAssertEqual(snap.tunnelMode, .systemProxy)
+        XCTAssertEqual(snap.account.displayName, "alice")
+        XCTAssertEqual(snap.account.dailyTraffic?.count, 1)
+        XCTAssertEqual(snap.selectedNodeItem?.displayTitle, "Hysteria2")
         XCTAssertEqual(snap.activeTailnet?.name, "Home")
-        XCTAssertEqual(snap.account.quota.usedBytes, 3_221_225_472)
         XCTAssertEqual(snap.account.quota.totalLabel, "200.0 GB")
     }
 

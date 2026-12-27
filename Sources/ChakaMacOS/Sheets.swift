@@ -1,39 +1,6 @@
 import ChakaKit
 import SwiftUI
 
-struct BindAccountSheet: View {
-    @Bindable var store: AppStore
-    @Environment(\.dismiss) private var dismiss
-    @State private var input = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Bind Subscription")
-                .font(.headline)
-            Text("Accepts /sub/<token>, alias URL, asumi://bind link, or raw token.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            TextField("https://cdn.asumi.xyz/sub/...", text: $input)
-                .textFieldStyle(.roundedBorder)
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }
-                Button("Bind") {
-                    Task {
-                        if await store.bindAccount(input) {
-                            dismiss()
-                        }
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isBusy)
-            }
-        }
-        .padding(20)
-        .frame(width: 380)
-    }
-}
-
 struct AddTailnetSheet: View {
     @Bindable var store: AppStore
     @Environment(\.dismiss) private var dismiss
@@ -46,44 +13,90 @@ struct AddTailnetSheet: View {
     @State private var exitNode = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Add Embedded Tailnet")
-                .font(.headline)
+        ZStack {
+            ChakaBackdrop(trayState: .proxyTailnet)
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Add Tailnet")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(ChakaTheme.porcelain)
 
-            Form {
-                TextField("Name", text: $name, prompt: Text("Home / Work"))
-                TextField("Hostname", text: $hostname, prompt: Text("chaka-mac (optional)"))
-                SecureField("Auth Key", text: $authKey, prompt: Text("Optional tskey-auth-..."))
-                TextField("Control URL", text: $controlUrl, prompt: Text("Headscale URL (optional)"))
-                TextField("Exit Node", text: $exitNode, prompt: Text("Optional IP or node"))
-                Toggle("Accept subnet routes", isOn: $acceptRoutes)
-            }
-            .formStyle(.grouped)
-
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }
-                Button("Add") {
-                    let params = AddEmbeddedTailnetParams(
-                        name: name,
-                        hostname: opt(hostname),
-                        authKey: opt(authKey),
-                        controlUrl: opt(controlUrl),
-                        acceptRoutes: acceptRoutes,
-                        exitNode: opt(exitNode)
-                    )
-                    Task {
-                        if await store.addEmbeddedTailnet(params) {
-                            dismiss()
-                        }
+                ChakaCard(padding: 12, cornerRadius: 14) {
+                    VStack(spacing: 10) {
+                        fieldRow("Name", placeholder: "Home / Work", text: $name)
+                        fieldRow("Hostname", placeholder: "chaka-mac (optional)", text: $hostname)
+                        secureRow("Auth Key", placeholder: "tskey-auth-... (optional)", text: $authKey)
+                        fieldRow("Headscale", placeholder: "Custom URL (optional)", text: $controlUrl)
+                        fieldRow("Exit Node", placeholder: "IP or node (optional)", text: $exitNode)
+                        Toggle("Accept subnet routes", isOn: $acceptRoutes)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(ChakaTheme.porcelain)
+                            .toggleStyle(.switch)
+                            .tint(ChakaTheme.glacier)
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isBusy)
+
+                HStack {
+                    Spacer()
+                    Button("Cancel") { dismiss() }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(ChakaTheme.muted)
+                        .padding(.horizontal, 12)
+                    Button("Add") {
+                        let params = AddEmbeddedTailnetParams(
+                            name: name,
+                            hostname: opt(hostname),
+                            authKey: opt(authKey),
+                            controlUrl: opt(controlUrl),
+                            acceptRoutes: acceptRoutes,
+                            exitNode: opt(exitNode)
+                        )
+                        Task {
+                            if await store.addEmbeddedTailnet(params) {
+                                dismiss()
+                            }
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(ChakaTheme.cobalt)
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isBusy)
+                }
             }
+            .padding(20)
         }
-        .padding(18)
-        .frame(width: 390, height: 340)
+        .preferredColorScheme(.dark)
+        .frame(width: 370)
+    }
+
+    private func fieldRow(_ label: String, placeholder: String, text: Binding<String>) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 12))
+                .foregroundStyle(ChakaTheme.muted)
+                .frame(width: 72, alignment: .leading)
+            TextField(placeholder, text: text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12.5))
+                .foregroundStyle(ChakaTheme.porcelain)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.06)))
+        }
+    }
+
+    private func secureRow(_ label: String, placeholder: String, text: Binding<String>) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 12))
+                .foregroundStyle(ChakaTheme.muted)
+                .frame(width: 72, alignment: .leading)
+            SecureField(placeholder, text: text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12.5))
+                .foregroundStyle(ChakaTheme.porcelain)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.06)))
+        }
     }
 
     private func opt(_ raw: String) -> String? {
@@ -94,73 +107,93 @@ struct AddTailnetSheet: View {
 
 struct SettingsSheet: View {
     @Bindable var store: AppStore
-    var onRebind: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Settings")
-                .font(.headline)
+        ZStack {
+            ChakaBackdrop(trayState: store.trayState)
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Settings")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(ChakaTheme.porcelain)
 
-            Form {
-                Section("Capture Mode") {
-                    Picker("Traffic", selection: Binding(
-                        get: { store.state?.tunnelMode ?? .systemProxy },
-                        set: { mode in Task { await store.setTunnelMode(mode) } }
-                    )) {
-                        Text("System Proxy").tag(TunnelMode.systemProxy)
-                        Text("TUN (Daemon)").tag(TunnelMode.tun)
-                    }
-                    .pickerStyle(.segmented)
-                }
-
-                Section("Diagnostics") {
-                    HStack {
-                        Button("Run /diag/ping") {
-                            Task { await store.runDiag() }
+                ChakaCard(padding: 13, cornerRadius: 14) {
+                    VStack(spacing: 12) {
+                        HStack {
+                            Text("Diagnostics")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(ChakaTheme.porcelain)
+                            Spacer()
+                            Button("Check Connection") {
+                                Task { await store.runDiag() }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(!store.isBound || store.isBusy)
                         }
-                        .disabled(!store.isBound || store.isBusy)
-                        Spacer()
+
                         if let d = store.lastDiag {
-                            Text(d.ok ? "\(d.rttMs) ms · \(d.clientIp ?? "?")" : (d.errorMessage ?? "Failed"))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(d.ok ? (d.isExitIp ? .green : .orange) : .red)
-                        }
-                    }
-                }
-
-                Section("Account") {
-                    HStack {
-                        Button("Rebind Subscription") {
-                            dismiss()
-                            onRebind()
-                        }
-                        Spacer()
-                        if store.isBound {
-                            Button("Unbind", role: .destructive) {
-                                Task { await store.unbindAccount() }
+                            HStack {
+                                Circle()
+                                    .fill(d.ok ? (d.isExitIp ? ChakaTheme.positive : ChakaTheme.warning) : ChakaTheme.danger)
+                                    .frame(width: 6, height: 6)
+                                Text(d.ok ? "\(d.rttMs) ms · \(d.clientIp ?? "?")" : (d.errorMessage ?? "Failed"))
+                                    .font(.system(size: 11.5).monospacedDigit())
+                                    .foregroundStyle(ChakaTheme.muted)
+                                Spacer()
                             }
                         }
+
+                        Divider().overlay(ChakaTheme.hairline)
+
+                        HStack {
+                            Text("Account")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(ChakaTheme.porcelain)
+                            Spacer()
+                            Button("Sign Out", role: .destructive) {
+                                Task {
+                                    await store.unbindAccount()
+                                    dismiss()
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(ChakaTheme.danger)
+                        }
+
+                        if let v = store.versionInfo {
+                            Divider().overlay(ChakaTheme.hairline)
+                            infoRow("Service", "cdn.asumi.xyz")
+                            infoRow("Engine", v.kernelMode)
+                            infoRow("Protocol", "v\(v.protocolVersion)")
+                        }
                     }
                 }
 
-                if let v = store.versionInfo {
-                    Section("Core") {
-                        LabeledContent("Engine", value: v.kernelMode)
-                        LabeledContent("Protocol", value: "v\(v.protocolVersion)")
-                        LabeledContent("Chaka Core", value: v.coreVersion)
-                    }
+                HStack {
+                    Spacer()
+                    Button("Done") { dismiss() }
+                        .buttonStyle(.borderedProminent)
+                        .tint(ChakaTheme.cobalt)
+                        .keyboardShortcut(.defaultAction)
                 }
             }
-            .formStyle(.grouped)
-
-            HStack {
-                Spacer()
-                Button("Done") { dismiss() }
-                    .keyboardShortcut(.defaultAction)
-            }
+            .padding(20)
         }
-        .padding(18)
-        .frame(width: 390, height: 380)
+        .preferredColorScheme(.dark)
+        .frame(width: 350)
+    }
+
+    private func infoRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 11.5))
+                .foregroundStyle(ChakaTheme.faint)
+            Spacer()
+            Text(value)
+                .font(.system(size: 11.5).monospacedDigit())
+                .foregroundStyle(ChakaTheme.muted)
+        }
     }
 }
