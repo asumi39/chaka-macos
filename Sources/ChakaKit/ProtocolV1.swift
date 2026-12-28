@@ -27,6 +27,15 @@ public enum TailnetDriver: String, Codable, Sendable {
     case system
 }
 
+public enum SettingsTabID: String, CaseIterable, Identifiable, Sendable {
+    case general
+    case network
+    case updates
+    case account
+
+    public var id: String { rawValue }
+}
+
 public enum UpdateStatus: String, Codable, Sendable {
     case unconfigured
     case upToDate = "up_to_date"
@@ -424,7 +433,7 @@ public struct SetUpdateConfigParams: Encodable, Sendable {
     }
 }
 
-public struct DiagResult: Codable, Sendable {
+public struct DiagResult: Codable, Sendable, Equatable {
     public let ok: Bool
     public let rttMs: Int64
     public let clientIp: String?

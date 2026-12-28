@@ -1,0 +1,92 @@
+import AppKit
+import ChakaKit
+
+@MainActor
+final class ChakaAppDelegate: NSObject, NSApplicationDelegate {
+    var onLaunch: (() -> Void)?
+    var onOpenURL: ((URL) -> Void)?
+    var onReopen: (() -> Void)?
+    var onTerminate: (() -> Void)?
+    var isSilentLaunchEnabled: (() -> Bool)?
+
+    let shouldStartSilently: Bool
+    private var suppressedInitialWindow = false
+    private var windowCloseObserver: NSObjectProtocol?
+
+    override init() {
+        self.shouldStartSilently = LaunchPreferences.shouldStartSilently(
+            arguments: CommandLine.arguments,
+            silentLaunchEnabled: LaunchPreferences.isSilentLaunchEnabled(),
+            hasBoundAccountOnDisk: LaunchPreferences.hasPersistedAccount()
+        )
+        super.init()
+    }
+
+    func consumeInitialSilentSuppression() -> Bool {
+        guard shouldStartSilently && !suppressedInitialWindow else { return false }
+        suppressedInitialWindow = true
+        return true
+    }
+
+    func activateApp() {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func showMainWindow() {
+        NSApp.setActivationPolicy(.regular)
+        onReopen?()
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if shouldStartSilently {
+            NSApp.setActivationPolicy(.accessory)
+        } else {
+            activateApp()
+        }
+
+        windowCloseObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let closing = note.object as? NSWindow,
+                  closing.level == .normal else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.isSilentLaunchEnabled?() ?? false else { return }
+                let hasRemainingAppWindow = NSApp.windows.contains { win in
+                    win !== closing &&
+                        win.isVisible &&
+                        win.level == .normal &&
+                        win.canBecomeMain &&
+                        !win.title.isEmpty
+                }
+                if !hasRemainingAppWindow {
+                    NSApp.setActivationPolicy(.accessory)
+                }
+            }
+        }
+        onLaunch?()
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            onOpenURL?(url)
+        }
+        showMainWindow()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showMainWindow()
+        return true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if let windowCloseObserver {
+            NotificationCenter.default.removeObserver(windowCloseObserver)
+            self.windowCloseObserver = nil
+        }
+        onTerminate?()
+    }
+}

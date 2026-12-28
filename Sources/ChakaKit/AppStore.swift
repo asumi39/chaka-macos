@@ -32,8 +32,10 @@ public final class AppStore {
         }
     }
     public var errorMessage: String?
+    public var launchAtLoginError: String?
+    public var retryAction: (() async -> Void)?
     public var lastDiag: DiagResult?
-    public var settingsTrigger: Int = 0
+    public var selectedSettingsTab: SettingsTabID = .general
     public var language: AppLanguage {
         didSet {
             UserDefaults.standard.set(language.rawValue, forKey: Self.languageDefaultsKey)
@@ -42,11 +44,6 @@ public final class AppStore {
     public var launchAtLogin: Bool {
         didSet {
             UserDefaults.standard.set(launchAtLogin, forKey: LaunchPreferences.launchAtLoginKey)
-            do {
-                try LaunchAgentManager.shared.syncCurrentApp(enabled: launchAtLogin)
-            } catch {
-                errorMessage = error.localizedDescription
-            }
         }
     }
     public var silentLaunch: Bool {
@@ -79,12 +76,37 @@ public final class AppStore {
         self.daemonManager = daemonManager
     }
 
+    public func setLaunchAtLogin(_ enabled: Bool) {
+        launchAtLoginError = nil
+        do {
+            try LaunchAgentManager.shared.syncCurrentApp(enabled: enabled)
+            launchAtLogin = enabled
+        } catch {
+            launchAtLoginError = error.localizedDescription
+        }
+    }
+
     public func syncLaunchAtLoginIfNeeded() {
         do {
             try LaunchAgentManager.shared.syncCurrentApp(enabled: launchAtLogin)
         } catch {
             // Keep startup non-fatal; explicit toggle surfaces any write error.
         }
+    }
+
+    public var hasUpdateAttention: Bool {
+        guard let status = state?.update?.status else { return false }
+        return status == .updateAvailable || status == .updateRequired
+    }
+
+    public func dismissError() {
+        errorMessage = nil
+        retryAction = nil
+    }
+
+    public func retryLastAction() async {
+        guard let action = retryAction else { return }
+        await action()
     }
 
     public var autoSyncIntervalLabel: String {
@@ -192,8 +214,10 @@ public final class AppStore {
         return nil
     }
 
-    public func requestSettings() {
-        settingsTrigger += 1
+    public func openSettings(tab: SettingsTabID? = nil) {
+        if let tab {
+            selectedSettingsTab = tab
+        }
     }
 
     public func start(force: Bool = false) async {
@@ -374,7 +398,7 @@ public final class AppStore {
     }
 
     public func toggleConnection() async {
-        await runAction {
+        await runAction(retry: { [weak self] in await self?.toggleConnection() }) {
             if self.isConnected {
                 self.state = try await self.transport.disconnect()
             } else {
@@ -403,7 +427,7 @@ public final class AppStore {
     }
 
     public func refreshAccount() async {
-        await runAction {
+        await runAction(retry: { [weak self] in await self?.refreshAccount() }) {
             self.state = try await self.transport.refreshAccount()
         }
     }
@@ -423,7 +447,7 @@ public final class AppStore {
     }
 
     public func setTunnelMode(_ tunnelMode: TunnelMode) async {
-        await runAction {
+        await runAction(retry: { [weak self] in await self?.setTunnelMode(tunnelMode) }) {
             if tunnelMode == .tun && !(self.state?.isTunPrivileged ?? false) {
                 guard let sockTransport = self.transport as? DaemonSocketTransport else {
                     throw RPCError(code: "tun_unavailable", message: self.l10n.text(.tunRequiresDesktop))
@@ -519,13 +543,17 @@ public final class AppStore {
     }
 
     public func switchTailnet(id: String?) async {
-        await runAction {
+        await runAction(retry: { [weak self] in await self?.switchTailnet(id: id) }) {
             if let id {
                 self.state = try await self.transport.switchTailnet(id: id)
             } else {
                 self.state = try await self.transport.disconnectTailnet()
             }
         }
+    }
+
+    public func setAutoCheckUpdates(_ enabled: Bool) async {
+        await saveUpdateConfig(feedURL: nil, autoCheck: enabled)
     }
 
     public func runDiag() async {
@@ -594,16 +622,21 @@ public final class AppStore {
     }
 
     @discardableResult
-    private func runAction(_ body: @escaping () async throws -> Void) async -> Bool {
+    private func runAction(
+        retry: (@MainActor () async -> Void)? = nil,
+        _ body: @escaping () async throws -> Void
+    ) async -> Bool {
         guard !isBusy else { return false }
         isBusy = true
         errorMessage = nil
+        retryAction = nil
         defer { isBusy = false }
         do {
             try await body()
             return true
         } catch {
             self.errorMessage = error.localizedDescription
+            self.retryAction = retry
             return false
         }
     }

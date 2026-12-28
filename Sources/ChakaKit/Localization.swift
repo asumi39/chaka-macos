@@ -243,6 +243,21 @@ public struct L10n: Sendable {
         case autoSync
         case syncEveryHours
         case syncEveryMinutes
+        case settingsTabGeneral
+        case settingsTabNetwork
+        case settingsTabUpdates
+        case settingsTabAccount
+        case launchAtLoginSubtitle
+        case manageTailnets
+        case tailnetEmptySettings
+        case releaseNotes
+        case copyInfo
+        case openSignIn
+        case signedOutSettingsPrompt
+        case appVersionLabel
+        case clearInput
+        case appearanceSection
+        case startupSection
 
         // Regions & protocol subtitles
         case regionUSDirect
@@ -484,6 +499,21 @@ public struct L10n: Sendable {
         .autoSync: "Auto-sync",
         .syncEveryHours: "Every %@h",
         .syncEveryMinutes: "Every %@m",
+        .settingsTabGeneral: "General",
+        .settingsTabNetwork: "Network",
+        .settingsTabUpdates: "Updates",
+        .settingsTabAccount: "Account",
+        .launchAtLoginSubtitle: "Automatically open Chaka when you sign in to macOS",
+        .manageTailnets: "Manage Tailnets",
+        .tailnetEmptySettings: "No Tailnets configured yet.",
+        .releaseNotes: "Release notes",
+        .copyInfo: "Copy info",
+        .openSignIn: "Open Sign In",
+        .signedOutSettingsPrompt: "Sign in with your personal access link to sync lines and usage.",
+        .appVersionLabel: "App",
+        .clearInput: "Clear",
+        .appearanceSection: "Appearance",
+        .startupSection: "Startup",
 
         .regionUSDirect: "United States",
         .regionJPDirect: "Japan",
@@ -671,6 +701,21 @@ public struct L10n: Sendable {
         .autoSync: "定时同步",
         .syncEveryHours: "每 %@ 小时",
         .syncEveryMinutes: "每 %@ 分钟",
+        .settingsTabGeneral: "通用",
+        .settingsTabNetwork: "网络",
+        .settingsTabUpdates: "更新",
+        .settingsTabAccount: "账号",
+        .launchAtLoginSubtitle: "登录 macOS 时自动启动 Chaka",
+        .manageTailnets: "管理 Tailnet",
+        .tailnetEmptySettings: "尚未添加任何 Tailnet。",
+        .releaseNotes: "更新说明",
+        .copyInfo: "复制信息",
+        .openSignIn: "前往登录",
+        .signedOutSettingsPrompt: "使用专属访问链接登录后即可同步线路与用量。",
+        .appVersionLabel: "客户端",
+        .clearInput: "清空",
+        .appearanceSection: "外观",
+        .startupSection: "启动",
 
         .regionUSDirect: "美国",
         .regionJPDirect: "日本",
@@ -858,6 +903,21 @@ public struct L10n: Sendable {
         .autoSync: "定時同步",
         .syncEveryHours: "每 %@ 小時",
         .syncEveryMinutes: "每 %@ 分鐘",
+        .settingsTabGeneral: "一般",
+        .settingsTabNetwork: "網路",
+        .settingsTabUpdates: "更新",
+        .settingsTabAccount: "帳號",
+        .launchAtLoginSubtitle: "登入 macOS 時自動啟動 Chaka",
+        .manageTailnets: "管理 Tailnet",
+        .tailnetEmptySettings: "尚未新增任何 Tailnet。",
+        .releaseNotes: "更新說明",
+        .copyInfo: "複製資訊",
+        .openSignIn: "前往登入",
+        .signedOutSettingsPrompt: "使用專屬存取連結登入後即可同步線路與用量。",
+        .appVersionLabel: "用戶端",
+        .clearInput: "清除",
+        .appearanceSection: "外觀",
+        .startupSection: "啟動",
 
         .regionUSDirect: "美國",
         .regionJPDirect: "日本",
