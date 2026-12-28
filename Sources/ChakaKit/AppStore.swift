@@ -39,6 +39,8 @@ public final class AppStore {
     private var wakeObserver: NSObjectProtocol?
     private var pathMonitor: NWPathMonitor?
     private var didReceiveInitialPath = false
+    private var lastPhysicalPathFingerprint: String?
+    private var lastReconcileAt: Date?
     private var reconcileTask: Task<Void, Never>?
 
     public init(
@@ -178,14 +180,21 @@ public final class AppStore {
         }
         if pathMonitor == nil {
             didReceiveInitialPath = false
+            lastPhysicalPathFingerprint = nil
             let monitor = NWPathMonitor()
             monitor.pathUpdateHandler = { [weak self] path in
+                let fingerprint = Self.physicalPathFingerprint(for: path)
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     if !self.didReceiveInitialPath {
                         self.didReceiveInitialPath = true
+                        self.lastPhysicalPathFingerprint = fingerprint
                         return
                     }
+                    guard fingerprint != self.lastPhysicalPathFingerprint else {
+                        return
+                    }
+                    self.lastPhysicalPathFingerprint = fingerprint
                     if path.status == .satisfied {
                         self.scheduleReconcile()
                     }
@@ -196,6 +205,20 @@ public final class AppStore {
         }
     }
 
+    nonisolated private static func physicalPathFingerprint(for path: NWPath) -> String {
+        let entries: [String] = path.availableInterfaces.compactMap { iface in
+            let kind: String
+            switch iface.type {
+            case .wifi: kind = "wifi"
+            case .wiredEthernet: kind = "wiredEthernet"
+            case .cellular: kind = "cellular"
+            default: return nil // Ignore utun*, loopback, awdl0, and virtual interfaces
+            }
+            return "\(iface.name):\(kind)"
+        }
+        return entries.sorted().joined(separator: ",")
+    }
+
     private func stopNetworkObservers() {
         if let wakeObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
@@ -204,10 +227,14 @@ public final class AppStore {
         pathMonitor?.cancel()
         pathMonitor = nil
         didReceiveInitialPath = false
+        lastPhysicalPathFingerprint = nil
     }
 
     private func scheduleReconcile() {
         guard isConnected else { return }
+        if let last = lastReconcileAt, Date().timeIntervalSince(last) < 15 {
+            return
+        }
         reconcileTask?.cancel()
         reconcileTask = Task { [weak self] in
             do {
@@ -216,6 +243,7 @@ public final class AppStore {
                 return
             }
             guard let self, self.isConnected else { return }
+            self.lastReconcileAt = Date()
             do {
                 let snap = try await self.transport.reconcileNetwork()
                 if let current = self.state, !current.isSemanticallyEqual(to: snap) {
