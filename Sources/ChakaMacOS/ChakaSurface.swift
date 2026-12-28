@@ -13,6 +13,11 @@ struct ChakaSurface: View {
     @State private var showAddTailnet = false
     @State private var showSettings = false
     @State private var tailnetToRemove: TailnetProfile? = nil
+    @State private var langHovered = false
+    @State private var bootPulse = false
+    @Namespace private var modeNamespace
+    @Namespace private var lineNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var l10n: L10n { store.l10n }
 
@@ -94,11 +99,15 @@ struct ChakaSurface: View {
         VStack(spacing: 12) {
             Spacer()
             ChakanaEmblem(trayState: .off, size: 40)
-            ProgressView()
-                .controlSize(.small)
-                .tint(ChakaTheme.muted)
+                .opacity(reduceMotion ? 0.85 : (bootPulse ? 1.0 : 0.45))
+                .onAppear {
+                    guard !reduceMotion else { return }
+                    withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
+                        bootPulse = true
+                    }
+                }
             Text(l10n.text(.startingChaka))
-                .font(.system(size: 12))
+                .font(ChakaFont.meta)
                 .foregroundStyle(ChakaTheme.muted)
             Spacer()
         }
@@ -110,10 +119,10 @@ struct ChakaSurface: View {
             Spacer()
             ChakanaEmblem(trayState: .off, size: 40)
             Text(l10n.text(.couldNotReachService))
-                .font(.system(size: 15, weight: .semibold))
+                .font(ChakaFont.headline)
                 .foregroundStyle(ChakaTheme.porcelain)
             Text(message)
-                .font(.system(size: 12))
+                .font(ChakaFont.meta)
                 .foregroundStyle(ChakaTheme.muted)
                 .multilineTextAlignment(.center)
                 .textSelection(.enabled)
@@ -121,7 +130,7 @@ struct ChakaSurface: View {
             Button(l10n.text(.retry)) {
                 Task { await store.start(force: true) }
             }
-            .buttonStyle(ChakaPrimaryButtonStyle())
+            .buttonStyle(ChakaPrimaryButtonStyle(compact: false))
             .frame(width: 140)
             Spacer()
         }
@@ -152,6 +161,7 @@ struct ChakaSurface: View {
 
                     if let err = store.visibleError {
                         errorStrip(err)
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                     }
 
                     if let account = store.state?.account {
@@ -166,6 +176,7 @@ struct ChakaSurface: View {
                 .padding(.horizontal, ChakaTheme.pageMargin)
                 .padding(.top, isPopover ? 4 : 6)
                 .padding(.bottom, 8)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: store.visibleError != nil)
             }
             .scrollIndicators(.automatic)
 
@@ -174,9 +185,7 @@ struct ChakaSurface: View {
                 .frame(height: isPopover ? 38 : 40)
                 .background(ChakaTheme.canvas)
                 .overlay(alignment: .top) {
-                    Rectangle()
-                        .fill(ChakaTheme.hairline)
-                        .frame(height: 1)
+                    ChakaDivider()
                 }
         }
     }
@@ -186,12 +195,12 @@ struct ChakaSurface: View {
     private var topBar: some View {
         HStack(spacing: 6) {
             if let account = store.state?.account, account.bound {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(ChakaTheme.stateColor(for: store.trayState))
-                        .frame(width: 6, height: 6)
+                HStack(spacing: 5) {
+                    Image(systemName: "person.crop.circle")
+                        .font(ChakaFont.captionStrong)
+                        .foregroundStyle(ChakaTheme.faint)
                     Text(account.displayName)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(ChakaFont.metaBold)
                         .foregroundStyle(ChakaTheme.porcelain)
                         .lineLimit(1)
                 }
@@ -199,7 +208,7 @@ struct ChakaSurface: View {
                 .accessibilityLabel(l10n.format(.accountA11y, account.displayName))
             } else {
                 Text("Chaka")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(ChakaFont.bodyStrong)
                     .foregroundStyle(ChakaTheme.porcelain)
             }
 
@@ -242,14 +251,20 @@ struct ChakaSurface: View {
             }
         } label: {
             Image(systemName: "globe")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(ChakaTheme.muted)
+                .font(ChakaFont.metaStrong)
+                .foregroundStyle(langHovered ? ChakaTheme.porcelain : ChakaTheme.muted)
                 .frame(width: 26, height: 26)
+                .background(
+                    RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                        .fill(langHovered ? ChakaTheme.surfaceHover : Color.clear)
+                )
                 .contentShape(RoundedRectangle(cornerRadius: ChakaTheme.radiusControl))
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        .onHover { langHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: langHovered)
         .help(l10n.text(.menuLanguage))
         .accessibilityLabel(l10n.text(.menuLanguage))
     }
@@ -257,26 +272,25 @@ struct ChakaSurface: View {
     private func iconButton(_ label: String, systemImage: String, help: String, action: @escaping () -> Void) -> some View {
         Button(label, systemImage: systemImage, action: action)
             .labelStyle(.iconOnly)
-            .font(.system(size: 12, weight: .medium))
+            .font(ChakaFont.metaStrong)
             .buttonStyle(ChakaIconButtonStyle(size: 26))
             .help(help)
     }
 
-    // MARK: - Smart Tailnet Row
+    // MARK: - De-Caged Tailnet Strip
 
     private var tailnetSection: some View {
         let profiles = store.state?.tailnets ?? []
 
         return Group {
             if profiles.isEmpty {
-                // Single compact 30pt bar when no tailnets are configured
                 HStack(spacing: 8) {
                     Text(l10n.text(.tailnet))
-                        .font(.system(size: 12, weight: .medium))
+                        .font(ChakaFont.metaStrong)
                         .foregroundStyle(ChakaTheme.muted)
 
                     Text(l10n.text(.tailnetNoneConnected))
-                        .font(.system(size: 12))
+                        .font(ChakaFont.meta)
                         .foregroundStyle(ChakaTheme.faint)
 
                     Spacer()
@@ -286,9 +300,9 @@ struct ChakaSurface: View {
                     } label: {
                         HStack(spacing: 3) {
                             Image(systemName: "plus")
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(ChakaFont.captionBold)
                             Text(l10n.text(.add))
-                                .font(.system(size: 12, weight: .medium))
+                                .font(ChakaFont.metaStrong)
                         }
                     }
                     .buttonStyle(ChakaTextButtonStyle())
@@ -298,17 +312,12 @@ struct ChakaSurface: View {
                 .frame(height: isPopover ? 28 : 30)
                 .background(
                     RoundedRectangle(cornerRadius: ChakaTheme.radiusCard)
-                        .fill(ChakaTheme.surface)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: ChakaTheme.radiusCard)
-                        .strokeBorder(ChakaTheme.hairline, lineWidth: 1)
+                        .fill(ChakaTheme.surface.opacity(0.60))
                 )
             } else {
-                // Inline populated switcher row
                 HStack(spacing: 8) {
                     Text(l10n.text(.tailnet))
-                        .font(.system(size: 12, weight: .medium))
+                        .font(ChakaFont.metaStrong)
                         .foregroundStyle(ChakaTheme.muted)
 
                     ScrollView(.horizontal) {
@@ -380,7 +389,7 @@ struct ChakaSurface: View {
                         showAddTailnet = true
                     }
                     .labelStyle(.iconOnly)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(ChakaFont.captionBold)
                     .buttonStyle(ChakaIconButtonStyle(size: 22))
                     .help(l10n.text(.addTailnetProfileHelp))
                 }
@@ -389,11 +398,7 @@ struct ChakaSurface: View {
                 .frame(height: isPopover ? 32 : 34)
                 .background(
                     RoundedRectangle(cornerRadius: ChakaTheme.radiusCard)
-                        .fill(ChakaTheme.surface)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: ChakaTheme.radiusCard)
-                        .strokeBorder(ChakaTheme.hairline, lineWidth: 1)
+                        .fill(ChakaTheme.surface.opacity(0.60))
                 )
             }
         }
@@ -408,48 +413,45 @@ struct ChakaSurface: View {
         active: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        let dotColor: Color = isPending
-            ? ChakaTheme.warning
-            : (active
-                ? (isOff ? ChakaTheme.muted : ChakaTheme.glacier)
-                : Color.white.opacity(0.20))
-
-        return Button(action: action) {
+        Button(action: action) {
             HStack(spacing: 5) {
-                Circle()
-                    .fill(dotColor)
-                    .frame(width: 5, height: 5)
-                Text(name)
-                    .font(.system(size: 12, weight: active ? .semibold : .regular))
-                    .foregroundStyle(active ? ChakaTheme.porcelain : ChakaTheme.muted)
-                if isSystem {
-                    Image(systemName: "laptopcomputer")
-                        .font(.system(size: 10))
-                        .foregroundStyle(active ? ChakaTheme.glacier : ChakaTheme.faint)
-                        .help(l10n.text(.systemTailscale))
-                }
-                if needsAuth {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .font(.system(size: 10))
+                if isPending {
+                    Image(systemName: needsAuth ? "exclamationmark.circle.fill" : "clock")
+                        .font(ChakaFont.caption)
                         .foregroundStyle(ChakaTheme.warning)
                         .help(l10n.text(.tailnetNeedsAuthHelp))
+                } else if active && !isOff {
+                    Circle()
+                        .fill(ChakaTheme.glacier)
+                        .frame(width: 5, height: 5)
+                }
+
+                Text(name)
+                    .font(active ? ChakaFont.metaBold : ChakaFont.meta)
+                    .foregroundStyle(active ? ChakaTheme.porcelain : ChakaTheme.muted)
+
+                if isSystem {
+                    Image(systemName: "laptopcomputer")
+                        .font(ChakaFont.caption)
+                        .foregroundStyle(active ? ChakaTheme.glacier : ChakaTheme.faint)
+                        .help(l10n.text(.systemTailscale))
                 }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(
-                RoundedRectangle(cornerRadius: 6)
+                RoundedRectangle(cornerRadius: ChakaTheme.radiusInner)
                     .fill(active ? (isOff ? ChakaTheme.surfaceHover : ChakaTheme.glacierSoft) : Color.clear)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 6)
+                RoundedRectangle(cornerRadius: ChakaTheme.radiusInner)
                     .strokeBorder(
-                        active ? (isOff ? ChakaTheme.hairlineStrong : ChakaTheme.glacier.opacity(0.45)) : ChakaTheme.hairline,
+                        active ? (isOff ? ChakaTheme.hairlineStrong : ChakaTheme.glacier.opacity(0.42)) : Color.clear,
                         lineWidth: 1
                     )
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChakaTextButtonStyle())
         .disabled(store.isBusy)
         .accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -462,7 +464,7 @@ struct ChakaSurface: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(l10n.text(.lines))
-                    .font(.system(size: 12, weight: .medium))
+                    .font(ChakaFont.metaStrong)
                     .foregroundStyle(ChakaTheme.muted)
 
                 Spacer()
@@ -470,14 +472,14 @@ struct ChakaSurface: View {
                 Button {
                     Task { await store.testDelays() }
                 } label: {
-                    if store.isTestingDelays {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .tint(ChakaTheme.muted)
-                            .padding(.horizontal, 6)
-                    } else {
+                    HStack(spacing: 4) {
+                        if store.isTestingDelays {
+                            ProgressView()
+                                .controlSize(.mini)
+                                .tint(ChakaTheme.muted)
+                        }
                         Text(l10n.text(.ping))
-                            .font(.system(size: 12, weight: .medium))
+                            .font(ChakaFont.metaStrong)
                     }
                 }
                 .buttonStyle(ChakaTextButtonStyle())
@@ -493,10 +495,10 @@ struct ChakaSurface: View {
                             .font(.system(size: 18))
                             .foregroundStyle(ChakaTheme.faint)
                         Text(l10n.text(.noLinesAvailable))
-                            .font(.system(size: 13, weight: .medium))
+                            .font(ChakaFont.body)
                             .foregroundStyle(ChakaTheme.porcelain)
                         Text(l10n.text(.refreshToSyncLines))
-                            .font(.system(size: 11))
+                            .font(ChakaFont.caption)
                             .foregroundStyle(ChakaTheme.faint)
                     }
                     .frame(maxWidth: .infinity)
@@ -507,7 +509,7 @@ struct ChakaSurface: View {
                         let displayGroupLabel = l10n.groupLabel(id: group.id, fallback: group.label)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(displayGroupLabel)
-                                .font(.system(size: 11, weight: .medium))
+                                .font(ChakaFont.captionStrong)
                                 .foregroundStyle(ChakaTheme.faint)
                                 .padding(.horizontal, 2)
 
@@ -515,10 +517,7 @@ struct ChakaSurface: View {
                                 ForEach(group.nodes) { node in
                                     nodeRow(node, rawGroupLabel: group.label, displayGroupLabel: displayGroupLabel)
                                     if node.id != group.nodes.last?.id {
-                                        Rectangle()
-                                            .fill(ChakaTheme.hairline)
-                                            .frame(height: 1)
-                                            .padding(.leading, 36)
+                                        ChakaDivider(leadingInset: 38, subtle: true)
                                     }
                                 }
                             }
@@ -526,6 +525,12 @@ struct ChakaSurface: View {
                                 RoundedRectangle(cornerRadius: ChakaTheme.radiusCard)
                                     .fill(ChakaTheme.surface)
                             )
+                            .overlay(alignment: .top) {
+                                Rectangle()
+                                    .fill(ChakaTheme.topHighlight)
+                                    .frame(height: 1)
+                                    .padding(.horizontal, 6)
+                            }
                             .overlay(
                                 RoundedRectangle(cornerRadius: ChakaTheme.radiusCard)
                                     .strokeBorder(ChakaTheme.hairline, lineWidth: 1)
@@ -549,46 +554,52 @@ struct ChakaSurface: View {
             return rawGroupLabel.localizedCaseInsensitiveContains(raw)
                 || (!loc.isEmpty && displayGroupLabel.localizedCaseInsensitiveContains(loc))
         }()
+        let isoCode = node.isoRegionCode
 
         return Button {
             Task { await store.selectNode(node.name) }
         } label: {
             HStack(spacing: 8) {
-                if !node.flag.isEmpty {
-                    Text(node.flag)
-                        .font(.system(size: 14))
-                        .frame(width: 18)
+                if !isoCode.isEmpty {
+                    Text(isoCode)
+                        .font(ChakaFont.monoBadge)
+                        .foregroundStyle(selected ? ChakaTheme.porcelain : ChakaTheme.faint)
+                        .frame(width: 24, height: 17)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(selected ? ChakaTheme.cobalt.opacity(0.22) : ChakaTheme.wellRecessed)
+                        )
                         .accessibilityHidden(true)
                 } else {
                     Image(systemName: "globe")
-                        .font(.system(size: 12))
+                        .font(ChakaFont.caption)
                         .foregroundStyle(ChakaTheme.faint)
-                        .frame(width: 18)
+                        .frame(width: 24, height: 17)
                         .accessibilityHidden(true)
                 }
 
                 HStack(spacing: 6) {
                     Text(node.displayTitle)
-                        .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                        .font(selected ? ChakaFont.bodyStrong : ChakaFont.body)
                         .foregroundStyle(selected ? ChakaTheme.porcelain : ChakaTheme.porcelain.opacity(0.88))
                         .lineLimit(1)
 
                     if let tag = localizedTag, !redundantTag {
                         Text(tag)
-                            .font(.system(size: 11))
-                            .foregroundStyle(ChakaTheme.faint)
+                            .font(ChakaFont.caption)
+                            .foregroundStyle(selected ? ChakaTheme.muted : ChakaTheme.faint)
                             .lineLimit(1)
                     } else if node.compactTag == nil && !subtitle.isEmpty && subtitle.count <= 16 {
                         Text(subtitle)
-                            .font(.system(size: 11))
-                            .foregroundStyle(ChakaTheme.faint)
+                            .font(ChakaFont.caption)
+                            .foregroundStyle(selected ? ChakaTheme.muted : ChakaTheme.faint)
                             .lineLimit(1)
                     }
 
                     if node.isEncrypted {
                         Image(systemName: "lock.shield")
-                            .font(.system(size: 11))
-                            .foregroundStyle(ChakaTheme.faint)
+                            .font(ChakaFont.caption)
+                            .foregroundStyle(selected ? ChakaTheme.muted : ChakaTheme.faint)
                             .help(l10n.text(.enhancedEncryption))
                             .accessibilityLabel(l10n.text(.encrypted))
                     }
@@ -596,15 +607,20 @@ struct ChakaSurface: View {
 
                 Spacer(minLength: 4)
 
-                // Fixed trailing numeric & check slots so latency digits never shift on selection
-                Text((delay ?? 0) != 0 ? ((delay ?? 0) > 0 ? "\(delay!) ms" : l10n.text(.timeout)) : "")
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle((delay ?? 0) != 0 ? ChakaTheme.latencyColor(for: delay!) : .clear)
-                    .frame(minWidth: 46, alignment: .trailing)
+                if let delay, delay != 0 {
+                    Text(delay > 0 ? "\(delay) ms" : l10n.text(.timeout))
+                        .font(ChakaFont.caption.monospacedDigit())
+                        .foregroundStyle(ChakaTheme.latencyColor(for: delay))
+                        .frame(minWidth: 46, alignment: .trailing)
+                } else {
+                    Text("")
+                        .font(ChakaFont.caption)
+                        .frame(minWidth: 46, alignment: .trailing)
+                }
 
                 Image(systemName: "checkmark")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(selected ? ChakaTheme.cobalt : .clear)
+                    .font(ChakaFont.captionBold)
+                    .foregroundStyle(selected ? ChakaTheme.cobaltBright : .clear)
                     .frame(width: 12, alignment: .center)
                     .accessibilityHidden(true)
             }
@@ -612,16 +628,18 @@ struct ChakaSurface: View {
             .frame(height: 31)
             .overlay(alignment: .leading) {
                 if selected {
-                    RoundedRectangle(cornerRadius: 1.5)
-                        .fill(ChakaTheme.cobalt)
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(ChakaTheme.cobaltBright)
                         .frame(width: 2.5, height: 18)
                         .padding(.leading, 1)
+                        .matchedGeometryEffect(id: "activeLineBar", in: lineNamespace)
                 }
             }
         }
         .buttonStyle(ChakaRowButtonStyle(isSelected: selected))
         .disabled(store.isBusy)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .animation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.08), value: store.state?.selectedNode)
         .contextMenu {
             Button(l10n.text(.copyLineName)) {
                 NSPasteboard.general.clearContents()
@@ -635,10 +653,10 @@ struct ChakaSurface: View {
     private func errorStrip(_ message: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 11))
+                .font(ChakaFont.captionStrong)
                 .foregroundStyle(ChakaTheme.warning)
             Text(message)
-                .font(.system(size: 11.5))
+                .font(ChakaFont.caption)
                 .foregroundStyle(ChakaTheme.porcelain.opacity(0.92))
                 .lineLimit(2)
                 .textSelection(.enabled)
@@ -647,13 +665,13 @@ struct ChakaSurface: View {
                 Task { await store.refreshAccount() }
             }
             .buttonStyle(ChakaTextButtonStyle())
-            .font(.system(size: 11, weight: .medium))
+            .font(ChakaFont.captionStrong)
 
             Button(l10n.text(.dismissError), systemImage: "xmark") {
                 store.errorMessage = nil
             }
             .labelStyle(.iconOnly)
-            .font(.system(size: 10, weight: .semibold))
+            .font(ChakaFont.captionBold)
             .buttonStyle(ChakaIconButtonStyle(size: 22))
             .help(l10n.text(.dismissError))
         }
@@ -672,13 +690,11 @@ struct ChakaSurface: View {
     private var footerBar: some View {
         let isTUN = store.state?.tunnelMode == .tun
         let isPriv = store.state?.isTunPrivileged ?? false
-        let tunDotColor = store.trayState == .proxyTailnet ? ChakaTheme.glacier : ChakaTheme.cobalt
         let tunHelp = isTUN
             ? l10n.text(.tunSwitchToSystemHelp)
             : (isPriv ? l10n.text(.tunSwitchToTunHelp) : l10n.text(.tunEnableAdminHelp))
 
         return HStack(spacing: 8) {
-            // Calm segmented mode track
             HStack(spacing: 2) {
                 modeChip(l10n.text(.smart), mode: .rule, help: l10n.text(.smartModeHelp))
                 modeChip(l10n.text(.global), mode: .global, help: l10n.text(.globalModeHelp))
@@ -688,10 +704,7 @@ struct ChakaSurface: View {
                 RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
                     .fill(ChakaTheme.surface)
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
-                    .strokeBorder(ChakaTheme.hairline, lineWidth: 1)
-            )
+            .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.08), value: store.state?.mode)
 
             Spacer()
 
@@ -701,29 +714,23 @@ struct ChakaSurface: View {
             } label: {
                 HStack(spacing: 5) {
                     if isTUN {
-                        Circle()
-                            .fill(tunDotColor)
-                            .frame(width: 6, height: 6)
+                        Image(systemName: "shield.lefthalf.filled")
+                            .font(ChakaFont.caption)
+                            .foregroundStyle(ChakaTheme.cobaltBright)
                     } else if !isPriv {
                         Image(systemName: "lock.fill")
-                            .font(.system(size: 10))
+                            .font(ChakaFont.caption)
                     }
                     Text(isTUN ? l10n.text(.tun) : l10n.text(.systemProxy))
-                        .font(.system(size: 12, weight: .medium))
+                        .font(ChakaFont.metaStrong)
                 }
-                .foregroundStyle(isTUN ? ChakaTheme.porcelain : ChakaTheme.muted)
-                .padding(.horizontal, 10)
-                .frame(height: 26)
-                .background(
-                    RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
-                        .fill(isTUN ? ChakaTheme.surfaceHover : ChakaTheme.surface)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
-                        .strokeBorder(isTUN ? tunDotColor.opacity(0.45) : ChakaTheme.hairline, lineWidth: 1)
-                )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(
+                ChakaSecondaryButtonStyle(
+                    compact: true,
+                    activeBorder: isTUN ? ChakaTheme.cobalt.opacity(0.55) : nil
+                )
+            )
             .help(tunHelp)
             .disabled(store.isBusy)
             .accessibilityLabel(isTUN ? l10n.text(.tunModeActiveA11y) : l10n.text(.systemModeActiveA11y))
@@ -737,18 +744,22 @@ struct ChakaSurface: View {
             Task { await store.setMode(mode) }
         } label: {
             Text(label)
-                .font(.system(size: 12, weight: active ? .semibold : .regular))
+                .font(active ? ChakaFont.metaBold : ChakaFont.meta)
                 .foregroundStyle(active ? ChakaTheme.porcelain : ChakaTheme.muted)
                 .padding(.horizontal, 10)
                 .frame(height: 22)
-                .background(
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(active ? ChakaTheme.surfaceHover : Color.clear)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(active ? ChakaTheme.hairlineStrong : Color.clear, lineWidth: 1)
-                )
+                .background {
+                    if active {
+                        RoundedRectangle(cornerRadius: ChakaTheme.radiusInner)
+                            .fill(ChakaTheme.surfaceHover)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: ChakaTheme.radiusInner)
+                                    .strokeBorder(ChakaTheme.hairlineStrong, lineWidth: 1)
+                            )
+                            .matchedGeometryEffect(id: "modeThumb", in: modeNamespace)
+                    }
+                }
+                .contentShape(RoundedRectangle(cornerRadius: ChakaTheme.radiusInner))
         }
         .buttonStyle(.plain)
         .disabled(store.isBusy)

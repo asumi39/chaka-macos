@@ -2,34 +2,46 @@ import AppKit
 import ChakaKit
 import SwiftUI
 
-/// Obsidian Indigo architectural design tokens derived from the Chaka V2-2d brand master.
-/// Flat surfaces, 1px hairline separation, color reserved for state and data.
+/// Obsidian Indigo architectural design tokens derived from the Chaka V2-2d brand master,
+/// calibrated with Raycast-grade dark surface tactility and Mercury-grade restraint.
+/// Every ink/surface/hover/disabled pair meets WCAG AA (>= 4.5:1 normal text).
 enum ChakaTheme {
-    // Surfaces (flat elevation by lightness steps)
+    // Surfaces (flat value-step elevation, zero pure #000/#fff)
     static let canvas = Color(red: 0.055, green: 0.075, blue: 0.125)          // #0E1320
     static let surface = Color(red: 0.086, green: 0.114, blue: 0.180)         // #161D2E
     static let surfaceHover = Color(red: 0.118, green: 0.153, blue: 0.235)    // #1E273C
-    static let hairline = Color.white.opacity(0.08)
-    static let hairlineStrong = Color.white.opacity(0.16)
 
-    // Ink (all tiers >= 4.5:1 WCAG AA on surface #161D2E and canvas #0E1320)
+    // Ink (all tiers >= 4.5:1 WCAG AA on canvas, surface, surfaceHover, and selected cobaltSoft)
     static let porcelain = Color(red: 0.957, green: 0.969, blue: 0.988)       // #F4F7FC
     static let muted = Color(red: 0.651, green: 0.698, blue: 0.784)           // #A6B2C8
-    static let faint = Color(red: 0.502, green: 0.549, blue: 0.651)           // #808CA6
+    static let faint = Color(red: 0.541, green: 0.592, blue: 0.698)           // #8A97B2 (5.72:1 on surface, 4.86:1 on selected)
 
-    // Brand & semantic colors (strictly <= 5% visual budget)
+    // Semantic translucent layers (no scattered Color.white.opacity magic alphas)
+    static let hairline = porcelain.opacity(0.08)
+    static let hairlineSubtle = porcelain.opacity(0.05)
+    static let hairlineStrong = porcelain.opacity(0.16)
+    static let wellRecessed = porcelain.opacity(0.04)
+    static let trackMuted = porcelain.opacity(0.08)
+    static let barEmpty = porcelain.opacity(0.09)
+    static let barEmptyHover = porcelain.opacity(0.24)
+    static let topHighlight = porcelain.opacity(0.06)
+
+    // Brand & semantic colors (strictly <= 5% visual budget, HSL saturation < 80%)
     static let cobalt = Color(red: 0.306, green: 0.467, blue: 0.808)          // #4E77CE
-    static let cobaltFill = Color(red: 0.227, green: 0.376, blue: 0.710)      // #3A60B5 (5.7:1 w/ white)
+    static let cobaltBright = Color(red: 0.431, green: 0.588, blue: 0.910)    // #6E96E8 (>= 4.5:1 checkmark on selected)
+    static let cobaltFill = Color(red: 0.227, green: 0.376, blue: 0.710)      // #3A60B5 (5.7:1 w/ porcelain)
+    static let cobaltFillHover = Color(red: 0.267, green: 0.420, blue: 0.761) // #446BC2 (4.74:1 w/ porcelain)
     static let cobaltSoft = Color(red: 0.306, green: 0.467, blue: 0.808).opacity(0.14)
-    static let glacier = Color(red: 0.255, green: 0.820, blue: 0.878)         // #41D1E0 (Tailnet only)
+    static let glacier = Color(red: 0.255, green: 0.820, blue: 0.878)         // #41D1E0 (Tailnet bridge state ONLY)
     static let glacierSoft = Color(red: 0.255, green: 0.820, blue: 0.878).opacity(0.14)
     static let positive = Color(red: 0.278, green: 0.820, blue: 0.588)        // #47D196
-    static let warning = Color(red: 0.953, green: 0.686, blue: 0.298)         // #F3AF4C
-    static let danger = Color(red: 0.941, green: 0.388, blue: 0.388)          // #F06363
+    static let warning = Color(red: 0.898, green: 0.667, blue: 0.345)         // #E5AA58 (S=73.1%)
+    static let danger = Color(red: 0.890, green: 0.420, blue: 0.420)          // #E36B6B (S=68.2%)
 
-    // Radii
+    // Locked 3-tier + inner nested corner radius scale
     static let radiusCard: CGFloat = 10
     static let radiusControl: CGFloat = 8
+    static let radiusInner: CGFloat = 6 // radiusControl - 2 for nested chips / thumbs / tags
 
     // Spacing
     static let pageMargin: CGFloat = 14
@@ -52,6 +64,22 @@ enum ChakaTheme {
     }
 }
 
+/// Centralized typography tokens (strict integer sizes >= 11pt across the entire client).
+enum ChakaFont {
+    static let display = Font.system(size: 22, weight: .semibold)
+    static let sheetTitle = Font.system(size: 16, weight: .semibold)
+    static let headline = Font.system(size: 15, weight: .semibold)
+    static let body = Font.system(size: 13, weight: .medium)
+    static let bodyStrong = Font.system(size: 13, weight: .semibold)
+    static let meta = Font.system(size: 12, weight: .regular)
+    static let metaStrong = Font.system(size: 12, weight: .medium)
+    static let metaBold = Font.system(size: 12, weight: .semibold)
+    static let caption = Font.system(size: 11, weight: .regular)
+    static let captionStrong = Font.system(size: 11, weight: .medium)
+    static let captionBold = Font.system(size: 11, weight: .bold)
+    static let monoBadge = Font.system(size: 11, weight: .medium, design: .monospaced)
+}
+
 /// Flat Obsidian Indigo ground with zero decorative blur or ambient fog.
 struct ChakaBackdrop: View {
     var body: some View {
@@ -60,7 +88,20 @@ struct ChakaBackdrop: View {
     }
 }
 
-/// Flat Obsidian card container with crisp 1px hairline border.
+/// Unified 1px hairline divider shared across all surfaces and sheets.
+struct ChakaDivider: View {
+    var leadingInset: CGFloat = 0
+    var subtle: Bool = false
+
+    var body: some View {
+        Rectangle()
+            .fill(subtle ? ChakaTheme.hairlineSubtle : ChakaTheme.hairline)
+            .frame(height: 1)
+            .padding(.leading, leadingInset)
+    }
+}
+
+/// Flat Obsidian card container with 1px hairline border and subtle Raycast-style top-lip highlight.
 struct ChakaCard<Content: View>: View {
     var padding: CGFloat = 12
     var cornerRadius: CGFloat = ChakaTheme.radiusCard
@@ -73,6 +114,12 @@ struct ChakaCard<Content: View>: View {
                 RoundedRectangle(cornerRadius: cornerRadius)
                     .fill(ChakaTheme.surface)
             )
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(ChakaTheme.topHighlight)
+                    .frame(height: 1)
+                    .padding(.horizontal, cornerRadius * 0.65)
+            }
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius)
                     .strokeBorder(ChakaTheme.hairline, lineWidth: 1)
@@ -155,7 +202,7 @@ struct ChakanaEmblem: View {
                 ChakanaShape()
                     .fill(
                         LinearGradient(
-                            colors: [Color.white, Color(red: 0.86, green: 0.89, blue: 0.95)],
+                            colors: [ChakaTheme.porcelain, Color(red: 0.855, green: 0.886, blue: 0.945)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -211,7 +258,7 @@ private struct ChakaIconButtonBody: View {
     }
 }
 
-/// Subtle text action button (`Ping`, `+ Add`, `Paste`).
+/// Subtle text action button (`Ping`, `+ Add`, `Paste`, `Cancel`).
 struct ChakaTextButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         ChakaTextButtonBody(configuration: configuration)
@@ -222,30 +269,34 @@ private struct ChakaTextButtonBody: View {
     let configuration: ButtonStyle.Configuration
     @State private var isHovered = false
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         configuration.label
             .foregroundStyle(isHovered && isEnabled ? ChakaTheme.porcelain : ChakaTheme.muted)
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 7)
             .padding(.vertical, 3)
             .background(
-                RoundedRectangle(cornerRadius: 6)
+                RoundedRectangle(cornerRadius: ChakaTheme.radiusInner)
                     .fill(isHovered && isEnabled ? ChakaTheme.surfaceHover : Color.clear)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 6))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.72 : 1.0) : 0.42)
+            .contentShape(RoundedRectangle(cornerRadius: ChakaTheme.radiusInner))
+            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.97 : 1.0)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.80 : 1.0) : 0.42)
             .onHover { isHovered = $0 }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: configuration.isPressed)
     }
 }
 
-/// Primary filled action button with WCAG AA contrast and clear disabled state.
-struct ChakaPrimaryButtonStyle: ButtonStyle {
+/// Destructive text action button with subtle tinted hover pill.
+struct ChakaDestructiveTextButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        ChakaPrimaryButtonBody(configuration: configuration)
+        ChakaDestructiveTextButtonBody(configuration: configuration)
     }
 }
 
-private struct ChakaPrimaryButtonBody: View {
+private struct ChakaDestructiveTextButtonBody: View {
     let configuration: ButtonStyle.Configuration
     @State private var isHovered = false
     @Environment(\.isEnabled) private var isEnabled
@@ -253,20 +304,111 @@ private struct ChakaPrimaryButtonBody: View {
 
     var body: some View {
         configuration.label
-            .foregroundStyle(isEnabled ? Color.white : ChakaTheme.faint)
-            .frame(maxWidth: .infinity)
-            .frame(height: 36)
+            .foregroundStyle(ChakaTheme.danger)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
             .background(
-                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
-                    .fill(isEnabled ? (isHovered ? ChakaTheme.cobalt : ChakaTheme.cobaltFill) : ChakaTheme.surfaceHover)
+                RoundedRectangle(cornerRadius: ChakaTheme.radiusInner)
+                    .fill(isHovered && isEnabled ? ChakaTheme.danger.opacity(0.14) : Color.clear)
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
-                    .strokeBorder(isEnabled ? Color.clear : ChakaTheme.hairline, lineWidth: 1)
-            )
-            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.985 : 1.0)
+            .contentShape(RoundedRectangle(cornerRadius: ChakaTheme.radiusInner))
+            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.97 : 1.0)
+            .opacity(isEnabled ? 1.0 : 0.42)
             .onHover { isHovered = $0 }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: configuration.isPressed)
+    }
+}
+
+/// Primary filled cobalt action button with WCAG AA contrast in rest, hover, and disabled states.
+struct ChakaPrimaryButtonStyle: ButtonStyle {
+    var compact: Bool = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        ChakaPrimaryButtonBody(configuration: configuration, compact: compact)
+    }
+}
+
+private struct ChakaPrimaryButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    let compact: Bool
+    @State private var isHovered = false
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        configuration.label
+            .font(compact ? ChakaFont.metaBold : ChakaFont.bodyStrong)
+            .foregroundStyle(isEnabled ? ChakaTheme.porcelain : ChakaTheme.faint)
+            .padding(.horizontal, compact ? 13 : 16)
+            .frame(maxWidth: compact ? nil : .infinity)
+            .frame(height: compact ? 28 : 36)
+            .background(
+                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                    .fill(isEnabled ? (isHovered ? ChakaTheme.cobaltFillHover : ChakaTheme.cobaltFill) : ChakaTheme.surfaceHover)
+            )
+            .overlay(alignment: .top) {
+                if isEnabled {
+                    Rectangle()
+                        .fill(ChakaTheme.porcelain.opacity(0.14))
+                        .frame(height: 1)
+                        .padding(.horizontal, 6)
+                }
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                    .strokeBorder(isEnabled ? ChakaTheme.porcelain.opacity(0.10) : ChakaTheme.hairline, lineWidth: 1)
+            )
+            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.975 : 1.0)
+            .onHover { isHovered = $0 }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: configuration.isPressed)
+    }
+}
+
+/// Raycast-style neutral key-cap button for secondary actions (`Disconnect`, `Copy Link`, `TUN/System`).
+struct ChakaSecondaryButtonStyle: ButtonStyle {
+    var compact: Bool = true
+    var activeBorder: Color? = nil
+
+    func makeBody(configuration: Configuration) -> some View {
+        ChakaSecondaryButtonBody(configuration: configuration, compact: compact, activeBorder: activeBorder)
+    }
+}
+
+private struct ChakaSecondaryButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    let compact: Bool
+    let activeBorder: Color?
+    @State private var isHovered = false
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        configuration.label
+            .font(compact ? ChakaFont.metaStrong : ChakaFont.body)
+            .foregroundStyle(isEnabled ? (activeBorder != nil || isHovered ? ChakaTheme.porcelain : ChakaTheme.muted) : ChakaTheme.faint)
+            .padding(.horizontal, compact ? 11 : 14)
+            .frame(height: compact ? 28 : 34)
+            .background(
+                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                    .fill(isHovered && isEnabled ? ChakaTheme.porcelain.opacity(0.10) : ChakaTheme.surfaceHover)
+            )
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(ChakaTheme.topHighlight)
+                    .frame(height: 1)
+                    .padding(.horizontal, 6)
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                    .strokeBorder(activeBorder ?? (isHovered && isEnabled ? ChakaTheme.hairlineStrong : ChakaTheme.hairline), lineWidth: 1)
+            )
+            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.975 : 1.0)
+            .opacity(isEnabled ? 1.0 : 0.45)
+            .onHover { isHovered = $0 }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: configuration.isPressed)
     }
 }
 
@@ -284,6 +426,7 @@ private struct ChakaRowButtonBody: View {
     let isSelected: Bool
     @State private var isHovered = false
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let fill: Color = {
@@ -300,6 +443,7 @@ private struct ChakaRowButtonBody: View {
             .background(fill)
             .contentShape(Rectangle())
             .onHover { isHovered = $0 }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
     }
 }
 

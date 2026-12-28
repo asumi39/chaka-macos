@@ -2,7 +2,7 @@ import ChakaKit
 import SwiftUI
 
 /// Compact architectural Connection Control Deck (~62pt tall).
-/// Replaces oversized glowing orbs with a flat machined obsidian dial and crisp status hierarchy.
+/// Single unambiguous primary CTA, machined status dial reflecting 3-state Chakana fidelity.
 struct HeroCoreView: View {
     let l10n: L10n
     let trayState: TrayState
@@ -15,12 +15,11 @@ struct HeroCoreView: View {
     let isBusy: Bool
     let action: () -> Void
 
-    @State private var isDialHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var ringColor: Color {
         switch trayState {
-        case .off: return isDialHovered ? ChakaTheme.muted.opacity(0.6) : ChakaTheme.hairlineStrong
+        case .off: return ChakaTheme.hairlineStrong
         case .proxy: return ChakaTheme.cobalt
         case .proxyTailnet: return ChakaTheme.glacier
         }
@@ -28,7 +27,7 @@ struct HeroCoreView: View {
 
     private var wellFill: Color {
         switch trayState {
-        case .off: return isDialHovered ? ChakaTheme.surfaceHover : Color.white.opacity(0.04)
+        case .off: return ChakaTheme.wellRecessed
         case .proxy: return ChakaTheme.cobaltSoft
         case .proxyTailnet: return ChakaTheme.glacierSoft
         }
@@ -37,50 +36,40 @@ struct HeroCoreView: View {
     var body: some View {
         ChakaCard(padding: 10, cornerRadius: ChakaTheme.radiusCard) {
             HStack(spacing: 12) {
-                Button(action: action) {
-                    ZStack {
-                        Circle()
-                            .fill(wellFill)
-                            .frame(width: 42, height: 42)
-                            .overlay(
-                                Circle()
-                                    .strokeBorder(ringColor, lineWidth: trayState == .off ? 1 : 1.5)
-                            )
+                ZStack {
+                    Circle()
+                        .fill(wellFill)
+                        .frame(width: 40, height: 40)
+                        .overlay(
+                            Circle()
+                                .strokeBorder(ringColor, lineWidth: trayState == .off ? 1 : 1.5)
+                        )
 
-                        if isBusy {
-                            ProgressView()
-                                .controlSize(.small)
-                                .tint(ChakaTheme.porcelain)
-                        } else {
-                            ChakanaEmblem(trayState: trayState, size: 24)
-                        }
+                    if isBusy {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(ChakaTheme.porcelain)
+                    } else {
+                        ChakanaEmblem(trayState: trayState, size: 22)
                     }
-                    .contentShape(Circle())
-                    .scaleEffect(!reduceMotion && isDialHovered ? 1.03 : 1.0)
                 }
-                .buttonStyle(.plain)
-                .disabled(isBusy)
-                .onHover { isDialHovered = $0 }
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isDialHovered)
-                .help(isConnected ? l10n.text(.heroDisconnectHelp) : l10n.text(.heroConnectHelp))
-                .accessibilityLabel(isConnected ? l10n.text(.disconnect) : l10n.text(.connect))
-                .accessibilityValue("\(title). \(subtitle). \(modeLabel)")
-                .accessibilityHint(isConnected ? l10n.text(.heroDisconnectHint) : l10n.text(.heroConnectHint))
+                .animation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.12), value: trayState)
+                .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(title)
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(ChakaFont.headline)
                             .foregroundStyle(ChakaTheme.porcelain)
 
                         if let tailnet = activeTailnetName, isConnected {
                             Text(tailnet)
-                                .font(.system(size: 11, weight: .medium))
+                                .font(ChakaFont.captionStrong)
                                 .foregroundStyle(ChakaTheme.glacier)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 1)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 5)
+                                    RoundedRectangle(cornerRadius: ChakaTheme.radiusInner)
                                         .fill(ChakaTheme.glacierSoft)
                                 )
                                 .lineLimit(1)
@@ -89,13 +78,13 @@ struct HeroCoreView: View {
 
                     HStack(spacing: 6) {
                         Text(subtitle)
-                            .font(.system(size: 12))
+                            .font(ChakaFont.meta)
                             .foregroundStyle(ChakaTheme.muted)
                             .lineLimit(1)
 
                         if isConnected {
                             Text(modeLabel)
-                                .font(.system(size: 11))
+                                .font(ChakaFont.caption)
                                 .foregroundStyle(ChakaTheme.faint)
                                 .lineLimit(1)
                         }
@@ -104,30 +93,28 @@ struct HeroCoreView: View {
 
                 Spacer(minLength: 4)
 
-                VStack(alignment: .trailing, spacing: 2) {
+                VStack(alignment: .trailing, spacing: 3) {
                     if let delay = activeDelay, isConnected {
                         Text(delay > 0 ? "\(delay) ms" : l10n.text(.timeout))
-                            .font(.system(size: 11, weight: .medium).monospacedDigit())
+                            .font(ChakaFont.captionStrong.monospacedDigit())
                             .foregroundStyle(ChakaTheme.latencyColor(for: delay))
                     }
 
-                    Button(action: action) {
-                        Text(isConnected ? l10n.text(.disconnect) : l10n.text(.connect))
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(isConnected ? ChakaTheme.muted : ChakaTheme.porcelain)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(isConnected ? ChakaTheme.surfaceHover : ChakaTheme.cobaltFill)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6)
-                                    .strokeBorder(isConnected ? ChakaTheme.hairline : Color.clear, lineWidth: 1)
-                            )
+                    if isConnected {
+                        Button(l10n.text(.disconnect), action: action)
+                            .buttonStyle(ChakaSecondaryButtonStyle(compact: true))
+                            .disabled(isBusy)
+                            .help(l10n.text(.heroDisconnectHelp))
+                            .accessibilityValue("\(title). \(subtitle). \(modeLabel)")
+                            .accessibilityHint(l10n.text(.heroDisconnectHint))
+                    } else {
+                        Button(l10n.text(.connect), action: action)
+                            .buttonStyle(ChakaPrimaryButtonStyle(compact: true))
+                            .disabled(isBusy)
+                            .help(l10n.text(.heroConnectHelp))
+                            .accessibilityValue("\(title). \(subtitle). \(modeLabel)")
+                            .accessibilityHint(l10n.text(.heroConnectHint))
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isBusy)
                 }
             }
         }

@@ -9,6 +9,7 @@ struct TrafficSparklineCard: View {
     let onRefresh: () -> Void
 
     @State private var hoveredDayIndex: Int? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let q = account.quota
@@ -20,41 +21,40 @@ struct TrafficSparklineCard: View {
 
         ChakaCard(padding: 10, cornerRadius: ChakaTheme.radiusCard) {
             VStack(spacing: 6) {
-                // Quota headline row
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text(q.usedLabel)
-                        .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                        .font(ChakaFont.headline.monospacedDigit())
                         .foregroundStyle(q.isOverQuota ? ChakaTheme.danger : ChakaTheme.porcelain)
 
                     Text("/ \(totalLabel)")
-                        .font(.system(size: 12).monospacedDigit())
+                        .font(ChakaFont.meta.monospacedDigit())
                         .foregroundStyle(ChakaTheme.muted)
 
                     Spacer()
 
                     if !q.isUnlimited {
                         Text(q.percentLabel)
-                            .font(.system(size: 11, weight: .medium).monospacedDigit())
+                            .font(ChakaFont.captionStrong.monospacedDigit())
                             .foregroundStyle(q.isOverQuota ? ChakaTheme.danger : ChakaTheme.faint)
                     }
 
                     Button(l10n.text(.refreshUsage), systemImage: "arrow.clockwise", action: onRefresh)
                         .labelStyle(.iconOnly)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(ChakaFont.captionStrong)
                         .buttonStyle(ChakaIconButtonStyle(size: 22))
                         .disabled(isBusy)
                         .help(l10n.text(.refreshUsageHelp))
                 }
 
-                // Flat solid progress bar (zero width when usedBytes == 0, no GeometryReader)
                 if !q.isUnlimited {
                     Capsule()
-                        .fill(Color.white.opacity(0.08))
+                        .fill(ChakaTheme.trackMuted)
                         .frame(height: 3)
                         .overlay(alignment: .leading) {
                             Capsule()
                                 .fill(barColor)
                                 .scaleEffect(x: q.usedBytes == 0 ? 0 : max(0.004, q.fraction), y: 1, anchor: .leading)
+                                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: q.fraction)
                         }
                         .clipShape(Capsule())
                         .accessibilityElement()
@@ -62,7 +62,6 @@ struct TrafficSparklineCard: View {
                         .accessibilityValue("\(q.percentLabel), \(q.usedLabel) / \(totalLabel)")
                 }
 
-                // Honest 14-day activity columns with visible baseline & peak scale
                 DailyActivityStrip(
                     l10n: l10n,
                     points: series,
@@ -82,6 +81,7 @@ private struct DailyActivityStrip: View {
     let expiry: String?
     let tint: Color
     @Binding var hoveredIndex: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let peak = points.map { max(0, $0.totalBytes) }.max() ?? 0
@@ -89,7 +89,6 @@ private struct DailyActivityStrip: View {
 
         VStack(spacing: 3) {
             ZStack(alignment: .bottom) {
-                // Visible zero baseline
                 Rectangle()
                     .fill(ChakaTheme.hairline)
                     .frame(height: 1)
@@ -104,17 +103,18 @@ private struct DailyActivityStrip: View {
                         VStack(spacing: 0) {
                             Spacer(minLength: 0)
                             UnevenRoundedRectangle(
-                                topLeadingRadius: bytes > 0 ? 1.5 : 0,
+                                topLeadingRadius: bytes > 0 ? 2 : 0,
                                 bottomLeadingRadius: 0,
                                 bottomTrailingRadius: 0,
-                                topTrailingRadius: bytes > 0 ? 1.5 : 0
+                                topTrailingRadius: bytes > 0 ? 2 : 0
                             )
                             .fill(
                                 bytes > 0
                                     ? (isHovered ? tint : tint.opacity(0.68))
-                                    : Color.white.opacity(isHovered ? 0.25 : 0.08)
+                                    : (isHovered ? ChakaTheme.barEmptyHover : ChakaTheme.barEmpty)
                             )
                             .frame(height: barHeight)
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: isHovered)
                         }
                         .frame(maxWidth: .infinity, maxHeight: 14)
                         .contentShape(Rectangle())
@@ -139,15 +139,32 @@ private struct DailyActivityStrip: View {
             )
 
             HStack {
-                Text(leftCaption(slots: slots))
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(hoveredIndex != nil ? ChakaTheme.muted : ChakaTheme.faint)
-                    .lineLimit(1)
+                if let idx = hoveredIndex, idx >= 0, idx < slots.count {
+                    if let point = slots[idx] {
+                        HStack(spacing: 6) {
+                            Text(shortDateLabel(point.day))
+                                .font(ChakaFont.caption.monospacedDigit())
+                                .foregroundStyle(ChakaTheme.faint)
+                            Text(ByteFormat.human(point.totalBytes))
+                                .font(ChakaFont.captionStrong.monospacedDigit())
+                                .foregroundStyle(ChakaTheme.porcelain)
+                        }
+                    } else {
+                        Text(l10n.text(.noData))
+                            .font(ChakaFont.caption)
+                            .foregroundStyle(ChakaTheme.muted)
+                    }
+                } else {
+                    Text(expiry.flatMap { $0.isEmpty ? nil : l10n.format(.expiresPrefix, $0) } ?? l10n.text(.thisMonth))
+                        .font(ChakaFont.caption.monospacedDigit())
+                        .foregroundStyle(ChakaTheme.faint)
+                        .lineLimit(1)
+                }
 
                 Spacer()
 
                 Text(peak > 0 ? l10n.format(.peakPrefix, ByteFormat.human(peak)) : l10n.text(.noUsageYet))
-                    .font(.system(size: 11).monospacedDigit())
+                    .font(ChakaFont.caption.monospacedDigit())
                     .foregroundStyle(ChakaTheme.faint)
                     .lineLimit(1)
             }
@@ -163,22 +180,7 @@ private struct DailyActivityStrip: View {
         return pad + raw.map { Optional($0) }
     }
 
-    private func leftCaption(slots: [DailyTrafficPoint?]) -> String {
-        if let idx = hoveredIndex, idx >= 0, idx < slots.count {
-            if let point = slots[idx] {
-                let shortDay = shortDateLabel(point.day)
-                return "\(shortDay)  \(ByteFormat.human(point.totalBytes))"
-            }
-            return l10n.text(.noData)
-        }
-        if let expiry, !expiry.isEmpty {
-            return l10n.format(.expiresPrefix, expiry)
-        }
-        return l10n.text(.thisMonth)
-    }
-
     private func shortDateLabel(_ raw: String) -> String {
-        // Expects YYYY-MM-DD; gracefully falls back to raw string.
         let parts = raw.split(separator: "-")
         if parts.count == 3 {
             return "\(parts[1])-\(parts[2])"

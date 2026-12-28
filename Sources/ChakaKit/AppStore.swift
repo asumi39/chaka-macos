@@ -88,8 +88,8 @@ public final class AppStore {
     public var statusSubtitle: String {
         guard let s = state else { return l10n.text(.waitingForService) }
         if let item = s.selectedNodeItem {
-            let prefix = item.flag.isEmpty ? "" : "\(item.flag) "
-            return "\(prefix)\(item.displayTitle)"
+            let code = item.isoRegionCode
+            return code.isEmpty ? item.displayTitle : "\(code) \(item.displayTitle)"
         }
         if !s.connected {
             return l10n.text(.clickToConnect)

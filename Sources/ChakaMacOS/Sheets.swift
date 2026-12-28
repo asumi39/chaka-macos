@@ -56,10 +56,10 @@ struct AddTailnetSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(l10n.text(.addTailnetTitle))
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(ChakaFont.sheetTitle)
                         .foregroundStyle(ChakaTheme.porcelain)
                     Text(l10n.text(.tailnetOAuthSubtitle))
-                        .font(.system(size: 11.5))
+                        .font(ChakaFont.meta)
                         .foregroundStyle(ChakaTheme.muted)
                         .lineLimit(2)
                 }
@@ -74,7 +74,7 @@ struct AddTailnetSheet: View {
 
                         if let err = localError ?? pendingProfile?.error ?? store.errorMessage, !err.isEmpty {
                             Text(err)
-                                .font(.system(size: 11))
+                                .font(ChakaFont.caption)
                                 .foregroundStyle(ChakaTheme.danger)
                                 .textSelection(.enabled)
                         }
@@ -91,7 +91,7 @@ struct AddTailnetSheet: View {
                     }
                     .buttonStyle(ChakaTextButtonStyle())
                     .keyboardShortcut(.cancelAction)
-                    .font(.system(size: 12))
+                    .font(ChakaFont.meta)
 
                     if pendingProfileID == nil {
                         Button {
@@ -99,20 +99,12 @@ struct AddTailnetSheet: View {
                         } label: {
                             HStack(spacing: 5) {
                                 if store.isBusy {
-                                    ProgressView().controlSize(.mini).tint(.white)
+                                    ProgressView().controlSize(.mini).tint(ChakaTheme.porcelain)
                                 }
                                 Text(usingAuthKey ? l10n.text(.add) : l10n.text(.signInWithTailscale))
-                                    .font(.system(size: 12, weight: .semibold))
                             }
-                            .padding(.horizontal, 14)
-                            .frame(height: 28)
-                            .background(
-                                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
-                                    .fill(canSubmit ? ChakaTheme.cobaltFill : ChakaTheme.surfaceHover)
-                            )
-                            .foregroundStyle(canSubmit ? Color.white : ChakaTheme.faint)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ChakaPrimaryButtonStyle(compact: true))
                         .keyboardShortcut(.defaultAction)
                         .disabled(!canSubmit)
                     }
@@ -148,25 +140,19 @@ struct AddTailnetSheet: View {
 
     private var formCard: some View {
         ChakaCard(padding: 12, cornerRadius: ChakaTheme.radiusCard) {
-            VStack(spacing: 9) {
-                fieldRow(l10n.text(.fieldName), placeholder: l10n.text(.fieldNameOptionalPlaceholder), text: $name, field: .name)
+            VStack(alignment: .leading, spacing: 10) {
+                stackedField(l10n.text(.fieldName), placeholder: l10n.text(.fieldNameOptionalPlaceholder), text: $name, field: .name)
 
-                Rectangle()
-                    .fill(ChakaTheme.hairline)
-                    .frame(height: 1)
-                    .padding(.vertical, 1)
+                ChakaDivider()
 
                 Toggle(l10n.text(.acceptSubnetRoutes), isOn: $acceptRoutes)
-                    .font(.system(size: 12))
+                    .font(ChakaFont.meta)
                     .foregroundStyle(ChakaTheme.porcelain)
                     .toggleStyle(.switch)
                     .controlSize(.small)
-                    .tint(ChakaTheme.glacier)
+                    .tint(ChakaTheme.cobalt)
 
-                Rectangle()
-                    .fill(ChakaTheme.hairline)
-                    .frame(height: 1)
-                    .padding(.vertical, 1)
+                ChakaDivider()
 
                 Button {
                     if reduceMotion {
@@ -179,24 +165,24 @@ struct AddTailnetSheet: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 9.5, weight: .semibold))
+                            .font(ChakaFont.captionStrong)
                             .foregroundStyle(ChakaTheme.faint)
                             .rotationEffect(.degrees(showAdvanced ? 90 : 0))
                         Text(l10n.text(.advancedOptions))
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(ChakaFont.metaStrong)
                             .foregroundStyle(ChakaTheme.muted)
                         Spacer()
                     }
                     .contentShape(Rectangle())
                     .padding(.vertical, 2)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ChakaTextButtonStyle())
 
                 if showAdvanced {
-                    VStack(spacing: 9) {
-                        fieldRow(l10n.text(.fieldHostname), placeholder: l10n.text(.fieldHostnamePlaceholder), text: $hostname, field: .hostname)
-                        fieldRow(l10n.text(.fieldExitNode), placeholder: l10n.text(.fieldExitNodePlaceholder), text: $exitNode, field: .exitNode)
-                        secureRow(l10n.text(.fieldAuthKey), placeholder: l10n.text(.fieldAuthKeyPlaceholder), text: $authKey, field: .authKey)
+                    VStack(alignment: .leading, spacing: 10) {
+                        stackedField(l10n.text(.fieldHostname), placeholder: l10n.text(.fieldHostnamePlaceholder), text: $hostname, field: .hostname)
+                        stackedField(l10n.text(.fieldExitNode), placeholder: l10n.text(.fieldExitNodePlaceholder), text: $exitNode, field: .exitNode)
+                        stackedSecureField(l10n.text(.fieldAuthKey), placeholder: l10n.text(.fieldAuthKeyPlaceholder), text: $authKey, field: .authKey)
                     }
                     .padding(.top, 2)
                 }
@@ -213,10 +199,10 @@ struct AddTailnetSheet: View {
 
                 VStack(spacing: 4) {
                     Text(l10n.text(.waitingForTailscaleSignIn))
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(ChakaFont.bodyStrong)
                         .foregroundStyle(ChakaTheme.porcelain)
                     Text(l10n.text(.waitingForTailscaleSignInBody))
-                        .font(.system(size: 11.5))
+                        .font(ChakaFont.meta)
                         .foregroundStyle(ChakaTheme.muted)
                         .multilineTextAlignment(.center)
                 }
@@ -228,19 +214,11 @@ struct AddTailnetSheet: View {
                         } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: "arrow.up.right.square")
-                                    .font(.system(size: 11))
+                                    .font(ChakaFont.captionStrong)
                                 Text(l10n.text(.openBrowser))
-                                    .font(.system(size: 12, weight: .semibold))
                             }
-                            .padding(.horizontal, 12)
-                            .frame(height: 28)
-                            .background(
-                                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
-                                    .fill(ChakaTheme.cobaltFill)
-                            )
-                            .foregroundStyle(Color.white)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ChakaPrimaryButtonStyle(compact: true))
 
                         Button {
                             NSPasteboard.general.clearContents()
@@ -253,23 +231,11 @@ struct AddTailnetSheet: View {
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: copiedLink ? "checkmark" : "doc.on.doc")
-                                    .font(.system(size: 10.5))
+                                    .font(ChakaFont.captionStrong)
                                 Text(copiedLink ? l10n.text(.copied) : l10n.text(.copyLink))
-                                    .font(.system(size: 12, weight: .medium))
                             }
-                            .padding(.horizontal, 11)
-                            .frame(height: 28)
-                            .background(
-                                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
-                                    .fill(ChakaTheme.surfaceHover)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
-                                    .strokeBorder(ChakaTheme.hairlineStrong, lineWidth: 1)
-                            )
-                            .foregroundStyle(ChakaTheme.porcelain)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ChakaSecondaryButtonStyle(compact: true))
                     }
                 }
             }
@@ -333,51 +299,57 @@ struct AddTailnetSheet: View {
         dismiss()
     }
 
-    private func fieldRow(_ label: String, placeholder: String, text: Binding<String>, field: Field) -> some View {
-        HStack(spacing: 8) {
+    private func stackedField(_ label: String, placeholder: String, text: Binding<String>, field: Field) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
             Text(label)
-                .font(.system(size: 12))
+                .font(ChakaFont.captionStrong)
                 .foregroundStyle(ChakaTheme.muted)
-                .frame(width: 72, alignment: .leading)
-            TextField(placeholder, text: text)
-                .textFieldStyle(.plain)
-                .font(.system(size: 12))
-                .foregroundStyle(ChakaTheme.porcelain)
-                .focused($focused, equals: field)
-                .padding(.horizontal, 9)
-                .frame(height: 28)
-                .background(
-                    RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
-                        .fill(ChakaTheme.canvas)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
-                        .strokeBorder(focused == field ? ChakaTheme.cobalt : ChakaTheme.hairline, lineWidth: 1)
-                )
+            TextField(
+                "",
+                text: text,
+                prompt: Text(placeholder).foregroundStyle(ChakaTheme.faint)
+            )
+            .textFieldStyle(.plain)
+            .font(ChakaFont.meta)
+            .foregroundStyle(ChakaTheme.porcelain)
+            .focused($focused, equals: field)
+            .padding(.horizontal, 9)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                    .fill(ChakaTheme.canvas)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                    .strokeBorder(focused == field ? ChakaTheme.cobalt : ChakaTheme.hairline, lineWidth: 1)
+            )
         }
     }
 
-    private func secureRow(_ label: String, placeholder: String, text: Binding<String>, field: Field) -> some View {
-        HStack(spacing: 8) {
+    private func stackedSecureField(_ label: String, placeholder: String, text: Binding<String>, field: Field) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
             Text(label)
-                .font(.system(size: 12))
+                .font(ChakaFont.captionStrong)
                 .foregroundStyle(ChakaTheme.muted)
-                .frame(width: 72, alignment: .leading)
-            SecureField(placeholder, text: text)
-                .textFieldStyle(.plain)
-                .font(.system(size: 12))
-                .foregroundStyle(ChakaTheme.porcelain)
-                .focused($focused, equals: field)
-                .padding(.horizontal, 9)
-                .frame(height: 28)
-                .background(
-                    RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
-                        .fill(ChakaTheme.canvas)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
-                        .strokeBorder(focused == field ? ChakaTheme.cobalt : ChakaTheme.hairline, lineWidth: 1)
-                )
+            SecureField(
+                "",
+                text: text,
+                prompt: Text(placeholder).foregroundStyle(ChakaTheme.faint)
+            )
+            .textFieldStyle(.plain)
+            .font(ChakaFont.meta)
+            .foregroundStyle(ChakaTheme.porcelain)
+            .focused($focused, equals: field)
+            .padding(.horizontal, 9)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                    .fill(ChakaTheme.canvas)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                    .strokeBorder(focused == field ? ChakaTheme.cobalt : ChakaTheme.hairline, lineWidth: 1)
+            )
         }
     }
 
@@ -396,6 +368,7 @@ struct SettingsSheet: View {
     @State private var confirmSignOut = false
     @State private var confirmRemoveTUN = false
     @State private var showDetails = false
+    @State private var isCheckingDiag = false
 
     private var l10n: L10n { store.l10n }
 
@@ -404,17 +377,17 @@ struct SettingsSheet: View {
             ChakaBackdrop()
             VStack(alignment: .leading, spacing: 12) {
                 Text(l10n.text(.settings))
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(ChakaFont.sheetTitle)
                     .foregroundStyle(ChakaTheme.porcelain)
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
+                        // Group 1: Connection & Routing
                         ChakaCard(padding: 12, cornerRadius: ChakaTheme.radiusCard) {
                             VStack(spacing: 10) {
-                                // Language
                                 HStack {
                                     Text(l10n.text(.language))
-                                        .font(.system(size: 12, weight: .medium))
+                                        .font(ChakaFont.metaStrong)
                                         .foregroundStyle(ChakaTheme.porcelain)
                                     Spacer()
                                     Picker(
@@ -435,48 +408,51 @@ struct SettingsSheet: View {
                                     .frame(maxWidth: 150, alignment: .trailing)
                                 }
 
-                                Divider().overlay(ChakaTheme.hairline)
+                                ChakaDivider()
 
-                                // Diagnostics
                                 HStack {
                                     Text(l10n.text(.connectionCheck))
-                                        .font(.system(size: 12, weight: .medium))
+                                        .font(ChakaFont.metaStrong)
                                         .foregroundStyle(ChakaTheme.porcelain)
                                     Spacer()
                                     Button {
-                                        Task { await store.runDiag() }
+                                        isCheckingDiag = true
+                                        Task {
+                                            await store.runDiag()
+                                            isCheckingDiag = false
+                                        }
                                     } label: {
                                         HStack(spacing: 4) {
-                                            if store.isBusy {
+                                            if isCheckingDiag {
                                                 ProgressView().controlSize(.mini).tint(ChakaTheme.muted)
                                             }
                                             Text(l10n.text(.check))
-                                                .font(.system(size: 12))
+                                                .font(ChakaFont.meta)
                                         }
                                     }
                                     .buttonStyle(ChakaTextButtonStyle())
-                                    .disabled(!store.isBound || store.isBusy)
+                                    .disabled(!store.isBound || isCheckingDiag || store.isBusy)
                                 }
 
                                 if let d = store.lastDiag {
                                     HStack(spacing: 6) {
-                                        Circle()
-                                            .fill(d.ok ? (d.isExitIp ? ChakaTheme.positive : ChakaTheme.warning) : ChakaTheme.danger)
-                                            .frame(width: 6, height: 6)
+                                        Image(systemName: d.ok ? (d.isExitIp ? "checkmark.circle.fill" : "exclamationmark.triangle.fill") : "xmark.circle.fill")
+                                            .font(ChakaFont.caption)
+                                            .foregroundStyle(d.ok ? (d.isExitIp ? ChakaTheme.positive : ChakaTheme.warning) : ChakaTheme.danger)
                                         if d.ok {
                                             Text("\(d.rttMs) ms")
-                                                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                                .font(ChakaFont.captionStrong.monospacedDigit())
                                                 .foregroundStyle(ChakaTheme.porcelain)
                                             Text(d.clientIp ?? l10n.text(.unknown))
-                                                .font(.system(size: 11).monospacedDigit())
+                                                .font(ChakaFont.caption.monospacedDigit())
                                                 .foregroundStyle(ChakaTheme.muted)
                                                 .textSelection(.enabled)
                                             Text(d.isExitIp ? l10n.text(.protected) : l10n.text(.direct))
-                                                .font(.system(size: 11))
+                                                .font(ChakaFont.caption)
                                                 .foregroundStyle(d.isExitIp ? ChakaTheme.positive : ChakaTheme.warning)
                                         } else {
                                             Text(d.errorMessage ?? l10n.text(.checkFailed))
-                                                .font(.system(size: 11))
+                                                .font(ChakaFont.caption)
                                                 .foregroundStyle(ChakaTheme.danger)
                                                 .textSelection(.enabled)
                                         }
@@ -487,23 +463,22 @@ struct SettingsSheet: View {
                                                 NSPasteboard.general.setString(ip, forType: .string)
                                             }
                                             .labelStyle(.iconOnly)
-                                            .font(.system(size: 10))
+                                            .font(ChakaFont.caption)
                                             .buttonStyle(ChakaIconButtonStyle(size: 20))
                                             .help(l10n.text(.copyIP))
                                         }
                                     }
                                 }
 
-                                Divider().overlay(ChakaTheme.hairline)
+                                ChakaDivider()
 
-                                // TUN / All-app routing
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(l10n.text(.allAppRouting))
-                                            .font(.system(size: 12, weight: .medium))
+                                            .font(ChakaFont.metaStrong)
                                             .foregroundStyle(ChakaTheme.porcelain)
                                         Text((store.state?.isTunPrivileged ?? false) ? l10n.text(.active) : l10n.text(.needsAdminApproval))
-                                            .font(.system(size: 11))
+                                            .font(ChakaFont.caption)
                                             .foregroundStyle(ChakaTheme.faint)
                                     }
                                     Spacer()
@@ -511,47 +486,47 @@ struct SettingsSheet: View {
                                         Button(l10n.text(.removeEllipsis), role: .destructive) {
                                             confirmRemoveTUN = true
                                         }
-                                        .buttonStyle(.plain)
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(ChakaTheme.danger)
+                                        .buttonStyle(ChakaDestructiveTextButtonStyle())
+                                        .font(ChakaFont.metaStrong)
                                         .disabled(store.isBusy)
                                     } else {
                                         Button(l10n.text(.enable)) {
                                             Task { await store.installTUNService() }
                                         }
                                         .buttonStyle(ChakaTextButtonStyle())
-                                        .font(.system(size: 12, weight: .medium))
+                                        .font(ChakaFont.metaStrong)
                                         .disabled(store.isBusy)
                                     }
                                 }
+                            }
+                        }
 
-                                Divider().overlay(ChakaTheme.hairline)
-
-                                // Account
+                        // Group 2: Account & Service
+                        ChakaCard(padding: 12, cornerRadius: ChakaTheme.radiusCard) {
+                            VStack(spacing: 10) {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(l10n.text(.account))
-                                            .font(.system(size: 12, weight: .medium))
+                                            .font(ChakaFont.metaStrong)
                                             .foregroundStyle(ChakaTheme.porcelain)
                                         Text(store.state?.account.displayName ?? l10n.text(.signedOut))
-                                            .font(.system(size: 11))
+                                            .font(ChakaFont.caption)
                                             .foregroundStyle(ChakaTheme.faint)
                                     }
                                     Spacer()
                                     Button(l10n.text(.signOutEllipsis), role: .destructive) {
                                         confirmSignOut = true
                                     }
-                                    .buttonStyle(.plain)
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(ChakaTheme.danger)
+                                    .buttonStyle(ChakaDestructiveTextButtonStyle())
+                                    .font(ChakaFont.metaStrong)
                                     .disabled(store.isBusy)
                                 }
 
                                 if let v = store.versionInfo {
-                                    Divider().overlay(ChakaTheme.hairline)
+                                    ChakaDivider()
                                     infoRow(
                                         l10n.text(.service),
-                                        store.state?.account.serviceHost.map { "Chaka · \($0)" } ?? "Chaka"
+                                        store.state?.account.serviceHost ?? "Chaka"
                                     )
 
                                     Button {
@@ -565,18 +540,18 @@ struct SettingsSheet: View {
                                     } label: {
                                         HStack(spacing: 5) {
                                             Image(systemName: "chevron.right")
-                                                .font(.system(size: 9.5, weight: .semibold))
+                                                .font(ChakaFont.captionStrong)
                                                 .foregroundStyle(ChakaTheme.faint)
                                                 .rotationEffect(.degrees(showDetails ? 90 : 0))
                                             Text(l10n.text(.details))
-                                                .font(.system(size: 11, weight: .medium))
+                                                .font(ChakaFont.captionStrong)
                                                 .foregroundStyle(ChakaTheme.faint)
                                             Spacer()
                                         }
                                         .contentShape(Rectangle())
                                         .padding(.vertical, 2)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(ChakaTextButtonStyle())
                                     .accessibilityLabel(l10n.text(.details))
                                     .accessibilityValue(showDetails ? l10n.text(.detailsExpanded) : l10n.text(.detailsCollapsed))
 
@@ -594,7 +569,7 @@ struct SettingsSheet: View {
 
                         if let err = store.errorMessage, !err.isEmpty {
                             Text(err)
-                                .font(.system(size: 11))
+                                .font(ChakaFont.caption)
                                 .foregroundStyle(ChakaTheme.danger)
                                 .textSelection(.enabled)
                         }
@@ -607,15 +582,7 @@ struct SettingsSheet: View {
                 HStack {
                     Spacer()
                     Button(l10n.text(.done)) { dismiss() }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 16)
-                        .frame(height: 28)
-                        .background(
-                            RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
-                                .fill(ChakaTheme.cobaltFill)
-                        )
+                        .buttonStyle(ChakaPrimaryButtonStyle(compact: true))
                         .keyboardShortcut(.defaultAction)
                 }
             }
@@ -656,11 +623,11 @@ struct SettingsSheet: View {
     private func infoRow(_ label: String, _ value: String) -> some View {
         HStack {
             Text(label)
-                .font(.system(size: 11))
+                .font(ChakaFont.caption)
                 .foregroundStyle(ChakaTheme.faint)
             Spacer()
             Text(value)
-                .font(.system(size: 11).monospacedDigit())
+                .font(ChakaFont.caption.monospacedDigit())
                 .foregroundStyle(ChakaTheme.muted)
         }
     }

@@ -65,7 +65,7 @@ public struct Quota: Codable, Sendable, Equatable {
     public var totalLabel: String { isUnlimited ? "Unlimited" : ByteFormat.human(totalBytes) }
     public var remainingLabel: String { ByteFormat.human(max(0, totalBytes - usedBytes)) }
     public var percentLabel: String {
-        guard !isUnlimited else { return "—" }
+        guard !isUnlimited else { return "" }
         return "\(Int((fraction * 100).rounded()))%"
     }
 
@@ -140,6 +140,14 @@ public struct NodeItem: Codable, Identifiable, Sendable, Equatable {
             }
         }
         return s
+    }
+
+    public var isoRegionCode: String {
+        if let r = region?.trimmingCharacters(in: .whitespacesAndNewlines), !r.isEmpty {
+            return r.uppercased()
+        }
+        if tier?.lowercased() == "cdn" { return "CF" }
+        return ""
     }
 
     /// Short inline cue for compact single-line rows (only shown when it adds differentiation).

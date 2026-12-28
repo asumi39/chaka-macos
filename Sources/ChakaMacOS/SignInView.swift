@@ -3,7 +3,7 @@ import ChakaKit
 import SwiftUI
 
 /// Dedicated native Chaka sign-in view.
-/// Zero server URL fields, zero decorative glows, crisp Obsidian Indigo restraint.
+/// Label-above-input form hygiene, zero hardcoded domains, crisp Obsidian Indigo restraint.
 struct SignInView: View {
     let store: AppStore
     @State private var pass = ""
@@ -24,69 +24,79 @@ struct SignInView: View {
 
                 VStack(spacing: 4) {
                     Text("Chaka")
-                        .font(.system(size: 22, weight: .semibold))
+                        .font(ChakaFont.display)
                         .foregroundStyle(ChakaTheme.porcelain)
                     Text(l10n.text(.signInSubtitle))
-                        .font(.system(size: 12))
+                        .font(ChakaFont.meta)
                         .foregroundStyle(ChakaTheme.muted)
                 }
             }
 
-            VStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    TextField(l10n.text(.signInPlaceholder), text: $pass)
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(l10n.text(.signInFieldLabel))
+                        .font(ChakaFont.metaStrong)
+                        .foregroundStyle(ChakaTheme.muted)
+
+                    HStack(spacing: 8) {
+                        TextField(
+                            "",
+                            text: $pass,
+                            prompt: Text(l10n.text(.signInPlaceholder)).foregroundStyle(ChakaTheme.faint)
+                        )
                         .textFieldStyle(.plain)
-                        .font(.system(size: 13))
+                        .font(ChakaFont.body)
                         .foregroundStyle(ChakaTheme.porcelain)
                         .focused($fieldFocused)
                         .onSubmit(submit)
 
-                    Button(l10n.text(.paste)) {
-                        if let clip = NSPasteboard.general.string(forType: .string) {
-                            pass = clip.trimmingCharacters(in: .whitespacesAndNewlines)
+                        Button(l10n.text(.paste)) {
+                            if let clip = NSPasteboard.general.string(forType: .string) {
+                                pass = clip.trimmingCharacters(in: .whitespacesAndNewlines)
+                            }
                         }
+                        .buttonStyle(ChakaTextButtonStyle())
+                        .font(ChakaFont.metaStrong)
+                        .help(l10n.text(.pasteHelp))
                     }
-                    .buttonStyle(ChakaTextButtonStyle())
-                    .font(.system(size: 12, weight: .medium))
-                    .help(l10n.text(.pasteHelp))
+                    .padding(.horizontal, 12)
+                    .frame(height: 38)
+                    .background(
+                        RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                            .fill(ChakaTheme.surface)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                            .strokeBorder(fieldFocused ? ChakaTheme.cobalt : ChakaTheme.hairlineStrong, lineWidth: fieldFocused ? 1.5 : 1)
+                    )
                 }
-                .padding(.horizontal, 12)
-                .frame(height: 38)
-                .background(
-                    RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
-                        .fill(ChakaTheme.surface)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
-                        .strokeBorder(fieldFocused ? ChakaTheme.cobalt : ChakaTheme.hairlineStrong, lineWidth: fieldFocused ? 1.5 : 1)
-                )
 
                 Button(action: submit) {
                     HStack(spacing: 6) {
                         if store.isBusy {
                             ProgressView()
                                 .controlSize(.small)
-                                .tint(.white)
+                                .tint(ChakaTheme.porcelain)
                         }
                         Text(l10n.text(.continueAction))
-                            .font(.system(size: 13, weight: .semibold))
                     }
                 }
-                .buttonStyle(ChakaPrimaryButtonStyle())
+                .buttonStyle(ChakaPrimaryButtonStyle(compact: false))
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canSubmit)
 
                 if let err = store.visibleError {
                     Text(err)
-                        .font(.system(size: 11.5))
+                        .font(ChakaFont.caption)
                         .foregroundStyle(ChakaTheme.danger)
                         .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
                         .textSelection(.enabled)
                 }
             }
 
             Text(l10n.text(.signInInviteHint))
-                .font(.system(size: 11))
+                .font(ChakaFont.caption)
                 .foregroundStyle(ChakaTheme.faint)
                 .multilineTextAlignment(.center)
 
