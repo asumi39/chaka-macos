@@ -17,6 +17,10 @@ public extension CoreTransport {
         try await call(method: "core.version", params: EmptyParams?.none)
     }
 
+    func shutdownDaemon() async throws -> OKResult {
+        try await call(method: "core.shutdown", params: EmptyParams?.none)
+    }
+
     func fetchState() async throws -> StateSnapshot {
         try await call(method: "state.get", params: EmptyParams?.none)
     }

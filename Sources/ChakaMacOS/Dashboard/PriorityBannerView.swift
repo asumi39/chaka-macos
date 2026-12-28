@@ -3,7 +3,7 @@ import ChakaKit
 import SwiftUI
 
 /// Renders at most ONE inline banner in strict priority order:
-/// Required Update (non-dismissible) > Error (contextual Retry) > Optional Update.
+/// Required App Update > Helper Service Upgrade/Migration > Error > Optional App Update.
 struct PriorityBannerView: View {
     let store: AppStore
     private var l10n: L10n { store.l10n }
@@ -13,14 +13,21 @@ struct PriorityBannerView: View {
             ChakaInlineBanner(
                 systemImage: "exclamationmark.triangle.fill",
                 accent: ChakaTheme.danger,
-                message: l10n.format(.updateRequiredTitle, update.displayMinVersion.isEmpty ? update.displayLatestVersion : update.displayMinVersion),
+                message: requiredUpdateMessage(update),
                 detail: l10n.text(.updateRequiredBody),
-                actionTitle: update.actionURL != nil ? l10n.text(.downloadUpdate) : nil,
+                actionTitle: updateActionTitle(update),
+                actionIsPrimary: true,
+                onAction: { store.installOrApplyAppUpdate() }
+            )
+        } else if store.helperNeedsUpgrade, let helper = store.helperInfo {
+            ChakaInlineBanner(
+                systemImage: "wrench.and.screwdriver.fill",
+                accent: ChakaTheme.warning,
+                message: helperMessage(helper),
+                actionTitle: store.isUpgradingHelper ? nil : l10n.text(.updateService),
                 actionIsPrimary: true,
                 onAction: {
-                    if let url = update.actionURL {
-                        NSWorkspace.shared.open(url)
-                    }
+                    Task { await store.upgradeTUNService() }
                 }
             )
         } else if let err = store.visibleError {
@@ -39,17 +46,68 @@ struct PriorityBannerView: View {
             ChakaInlineBanner(
                 systemImage: "arrow.down.circle.fill",
                 accent: ChakaTheme.cobaltBright,
-                message: l10n.format(.updateAvailableTitle, update.displayLatestVersion),
-                actionTitle: update.actionURL != nil ? l10n.text(.downloadUpdate) : nil,
+                message: optionalUpdateMessage(update),
+                actionTitle: updateActionTitle(update),
                 actionIsPrimary: true,
-                onAction: {
-                    if let url = update.actionURL {
-                        NSWorkspace.shared.open(url)
-                    }
-                },
+                onAction: { store.installOrApplyAppUpdate() },
                 dismissLabel: l10n.text(.dismiss),
                 onDismiss: { store.dismissOptionalUpdate() }
             )
+        }
+    }
+
+    private func helperMessage(_ helper: HelperInfo) -> String {
+        switch helper.status {
+        case .legacy:
+            return l10n.text(.helperLegacyBanner)
+        case .incompatible:
+            return l10n.text(.helperIncompatibleBanner)
+        default:
+            return l10n.text(.helperOutdatedBanner)
+        }
+    }
+
+    private func requiredUpdateMessage(_ update: UpdateInfo) -> String {
+        switch store.appUpdatePhase {
+        case .downloading(let frac):
+            return l10n.format(.downloadingUpdate, "\(Int((frac * 100).rounded()))%")
+        case .verifying:
+            return l10n.text(.verifyingUpdate)
+        case .installing:
+            return l10n.text(.installingUpdate)
+        case .readyToRestart(let ver, _):
+            return l10n.format(.updateReadyToRestart, "v\(ver)")
+        default:
+            return l10n.format(.updateRequiredTitle, update.displayMinVersion.isEmpty ? update.displayLatestVersion : update.displayMinVersion)
+        }
+    }
+
+    private func optionalUpdateMessage(_ update: UpdateInfo) -> String {
+        switch store.appUpdatePhase {
+        case .downloading(let frac):
+            return l10n.format(.downloadingUpdate, "\(Int((frac * 100).rounded()))%")
+        case .verifying:
+            return l10n.text(.verifyingUpdate)
+        case .installing:
+            return l10n.text(.installingUpdate)
+        case .readyToRestart(let ver, _):
+            return l10n.format(.updateReadyToRestart, "v\(ver)")
+        default:
+            return l10n.format(.updateAvailableTitle, update.displayLatestVersion)
+        }
+    }
+
+    private func updateActionTitle(_ update: UpdateInfo) -> String? {
+        switch store.appUpdatePhase {
+        case .readyToRestart:
+            return l10n.text(.restartToUpdate)
+        case .downloading, .verifying, .installing:
+            return nil
+        default:
+            if store.canSelfUpdateCurrentOffer {
+                return l10n.text(.updateNow)
+            }
+            return update.actionURL != nil ? l10n.text(.downloadUpdate) : nil
         }
     }
 }

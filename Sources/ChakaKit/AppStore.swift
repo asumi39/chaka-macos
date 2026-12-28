@@ -17,6 +17,7 @@ public final class AppStore {
     private static let languageDefaultsKey = "chaka.language"
     private static let dismissedUpdateDefaultsKey = "chaka.dismissedUpdateVersion"
     private static let dismissedAnnouncementsDefaultsKey = "chaka.dismissedAnnouncements"
+    private static let autoInstallUpdatesDefaultsKey = "chaka.autoInstallUpdates"
 
     public var bootstrapPhase: BootstrapPhase = .loading
     public var state: StateSnapshot?
@@ -26,13 +27,22 @@ public final class AppStore {
     public var isBusy = false
     public var isTestingDelays = false
     public var isCheckingUpdate = false
+    public var isUpgradingHelper = false
     public var updateError: String?
+    public var appUpdatePhase: AppUpdatePhase = .idle
+    private var autoStagedVersion: String?
+    private var updateStageTask: Task<Void, Never>?
     public var activeAnnouncement: AnnouncementInfo?
     private var sessionDismissedAnnouncementIDs: Set<String> = []
     private var dismissedAnnouncementIDs: Set<String> = []
     public var dismissedUpdateVersion: String? {
         didSet {
             UserDefaults.standard.set(dismissedUpdateVersion, forKey: Self.dismissedUpdateDefaultsKey)
+        }
+    }
+    public var autoInstallUpdates: Bool {
+        didSet {
+            UserDefaults.standard.set(autoInstallUpdates, forKey: Self.autoInstallUpdatesDefaultsKey)
         }
     }
     public var errorMessage: String?
@@ -76,6 +86,11 @@ public final class AppStore {
         self.launchAtLogin = LaunchPreferences.isLaunchAtLoginEnabled()
         self.silentLaunch = LaunchPreferences.isSilentLaunchEnabled()
         self.dismissedUpdateVersion = UserDefaults.standard.string(forKey: Self.dismissedUpdateDefaultsKey)
+        if UserDefaults.standard.object(forKey: Self.autoInstallUpdatesDefaultsKey) == nil {
+            self.autoInstallUpdates = true
+        } else {
+            self.autoInstallUpdates = UserDefaults.standard.bool(forKey: Self.autoInstallUpdatesDefaultsKey)
+        }
         let savedAnnouncements = UserDefaults.standard.stringArray(forKey: Self.dismissedAnnouncementsDefaultsKey) ?? []
         self.dismissedAnnouncementIDs = Set(savedAnnouncements)
         self.transport = transport
@@ -166,6 +181,23 @@ public final class AppStore {
 
     public var updateInfo: UpdateInfo? {
         state?.update
+    }
+
+    public var helperInfo: HelperInfo? {
+        state?.helper
+    }
+
+    public var helperNeedsUpgrade: Bool {
+        helperInfo?.needsUpgrade ?? false
+    }
+
+    public var isHelperLegacy: Bool {
+        helperInfo?.status == .legacy
+    }
+
+    public var canSelfUpdateCurrentOffer: Bool {
+        guard let info = state?.update else { return false }
+        return AppUpdater.shared.canInteractiveInstall(info: info)
     }
 
     public var visibleUpdateBanner: UpdateInfo? {
@@ -435,6 +467,14 @@ public final class AppStore {
             if self.isConnected {
                 self.state = try await self.transport.disconnect()
             } else {
+                if self.state?.tunnelMode == .tun && (!(self.state?.isTunPrivileged ?? false) || self.helperNeedsUpgrade) {
+                    guard let sockTransport = self.transport as? DaemonSocketTransport else {
+                        throw RPCError(code: "tun_unavailable", message: self.l10n.text(.tunRequiresDesktop))
+                    }
+                    self.isUpgradingHelper = true
+                    defer { self.isUpgradingHelper = false }
+                    self.state = try await self.daemonManager.installPrivilegedService(transport: sockTransport)
+                }
                 self.state = try await self.transport.connect()
             }
         }
@@ -481,13 +521,13 @@ public final class AppStore {
 
     public func setTunnelMode(_ tunnelMode: TunnelMode) async {
         await runAction(retry: { [weak self] in await self?.setTunnelMode(tunnelMode) }) {
-            if tunnelMode == .tun && !(self.state?.isTunPrivileged ?? false) {
+            if tunnelMode == .tun && (!(self.state?.isTunPrivileged ?? false) || self.helperNeedsUpgrade) {
                 guard let sockTransport = self.transport as? DaemonSocketTransport else {
                     throw RPCError(code: "tun_unavailable", message: self.l10n.text(.tunRequiresDesktop))
                 }
-                let info = try await self.daemonManager.installPrivilegedService(transport: sockTransport)
-                self.versionInfo = info
-                self.state = try await self.transport.fetchState()
+                self.isUpgradingHelper = true
+                defer { self.isUpgradingHelper = false }
+                self.state = try await self.daemonManager.installPrivilegedService(transport: sockTransport)
             }
             self.state = try await self.transport.setMode(tunnelMode: tunnelMode)
         }
@@ -496,10 +536,14 @@ public final class AppStore {
     public func installTUNService() async {
         await runAction {
             guard let sockTransport = self.transport as? DaemonSocketTransport else { return }
-            let info = try await self.daemonManager.installPrivilegedService(transport: sockTransport)
-            self.versionInfo = info
-            self.state = try await self.transport.fetchState()
+            self.isUpgradingHelper = true
+            defer { self.isUpgradingHelper = false }
+            self.state = try await self.daemonManager.installPrivilegedService(transport: sockTransport)
         }
+    }
+
+    public func upgradeTUNService() async {
+        await installTUNService()
     }
 
     public func uninstallTUNService() async {
@@ -619,6 +663,7 @@ public final class AppStore {
             _ = try await transport.checkUpdate(params)
             if let snap = try? await transport.fetchState() {
                 self.state = snap
+                maybeAutoStageUpdate(from: snap.update)
             }
         } catch let err as RPCError where err.code == "method_not_found" {
             // Gracefully ignore when connected to an older running daemon.
@@ -626,6 +671,103 @@ public final class AppStore {
             if force {
                 updateError = error.localizedDescription
             }
+        }
+    }
+
+    private func maybeAutoStageUpdate(from info: UpdateInfo?) {
+        guard autoInstallUpdates,
+              let info,
+              info.status == .updateAvailable || info.status == .updateRequired,
+              let latest = info.latestVersion, !latest.isEmpty,
+              autoStagedVersion != latest,
+              AppUpdater.shared.canAutoStage(info: info) else {
+            return
+        }
+        switch appUpdatePhase {
+        case .downloading, .verifying, .installing:
+            return
+        case .readyToRestart(let stagedVer, _) where stagedVer == latest:
+            return
+        default:
+            break
+        }
+        stageAppUpdate(info, autoRestart: false)
+    }
+
+    public func installOrApplyAppUpdate() {
+        switch appUpdatePhase {
+        case .readyToRestart:
+            restartToApplyUpdate()
+            return
+        case .downloading, .verifying, .installing:
+            return
+        default:
+            break
+        }
+        guard let info = state?.update else { return }
+        if AppUpdater.shared.canInteractiveInstall(info: info) {
+            stageAppUpdate(info, autoRestart: true)
+        } else if let url = info.actionURL {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func stageAppUpdate(_ info: UpdateInfo, autoRestart: Bool) {
+        updateError = nil
+        updateStageTask?.cancel()
+        let requireSHA = !autoRestart
+        let targetVersion = info.latestVersion ?? info.displayLatestVersion
+        appUpdatePhase = .downloading(0)
+
+        updateStageTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let stagedURL = try await AppUpdater.shared.downloadAndStage(
+                    info: info,
+                    requireSHA256: requireSHA,
+                    onProgress: { [weak self] frac in
+                        Task { @MainActor [weak self] in
+                            guard let self else { return }
+                            if case .downloading = self.appUpdatePhase {
+                                self.appUpdatePhase = .downloading(frac)
+                            }
+                        }
+                    },
+                    onVerifying: { [weak self] in
+                        Task { @MainActor [weak self] in
+                            self?.appUpdatePhase = .verifying
+                        }
+                    }
+                )
+                guard !Task.isCancelled else { return }
+                self.autoStagedVersion = targetVersion
+                self.appUpdatePhase = .readyToRestart(version: targetVersion, stagedAppPath: stagedURL.path)
+                if autoRestart {
+                    self.restartToApplyUpdate()
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.appUpdatePhase = .failed(error.localizedDescription)
+                if autoRestart {
+                    self.updateError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    public func restartToApplyUpdate() {
+        guard case .readyToRestart(_, let stagedPath) = appUpdatePhase else {
+            return
+        }
+        appUpdatePhase = .installing
+        do {
+            try AppUpdater.shared.applyStagedUpdateAndRelaunch(
+                stagedAppURL: URL(fileURLWithPath: stagedPath),
+                beforeExit: { self.shutdown() }
+            )
+        } catch {
+            appUpdatePhase = .failed(error.localizedDescription)
+            updateError = error.localizedDescription
         }
     }
 

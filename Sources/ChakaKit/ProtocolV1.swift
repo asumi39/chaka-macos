@@ -96,6 +96,36 @@ public struct VersionInfo: Codable, Sendable, Equatable {
     public let protocolVersion: String
     public let minMihomoVersion: String
     public let kernelMode: String
+    public let binarySha256: String?
+    public let pid: Int?
+}
+
+public enum HelperStatus: String, Codable, Sendable {
+    case notInstalled = "not_installed"
+    case ready
+    case outdated
+    case incompatible
+    case legacy
+}
+
+public struct HelperInfo: Codable, Sendable, Equatable {
+    public let status: HelperStatus
+    public let installed: Bool
+    public let upToDate: Bool
+    public let legacyDetected: Bool?
+    public let helperVersion: String?
+    public let mihomoVersion: String?
+    public let expectedMihomo: String?
+    public let binarySha256: String?
+    public let expectedSha256: String?
+
+    public var needsUpgrade: Bool {
+        status == .outdated || status == .incompatible || status == .legacy
+    }
+}
+
+public struct OKResult: Codable, Sendable, Equatable {
+    public let ok: Bool
 }
 
 public struct DailyTrafficPoint: Codable, Sendable, Equatable, Identifiable {
@@ -310,6 +340,7 @@ public struct StateSnapshot: Codable, Sendable, Equatable {
     public let systemTailscaleAvailable: Bool
     public let update: UpdateInfo?
     public let announcement: AnnouncementInfo?
+    public let helper: HelperInfo?
     public let lastError: String?
     public let updatedAtUnix: Int64
 
@@ -345,6 +376,7 @@ public struct StateSnapshot: Codable, Sendable, Equatable {
             && systemTailscaleAvailable == other.systemTailscaleAvailable
             && update == other.update
             && announcement == other.announcement
+            && helper == other.helper
             && lastError == other.lastError
     }
 }

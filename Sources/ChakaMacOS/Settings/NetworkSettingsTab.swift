@@ -16,11 +16,14 @@ struct NetworkSettingsTab: View {
     private var l10n: L10n { store.l10n }
 
     var body: some View {
+        let helper = store.helperInfo
+        let helperInstalled = helper?.installed ?? (store.state?.isTunPrivileged ?? false)
+        let helperNeedsUpgrade = helper?.needsUpgrade ?? false
         let isTUNPrivileged = store.state?.isTunPrivileged ?? false
         let profiles = store.state?.tailnets ?? []
 
         VStack(spacing: ChakaTheme.sectionGap) {
-            // Card 1: All-app routing (TUN)
+            // Card 1: All-app routing (decoupled privileged TUN kernel helper)
             ChakaCard(padding: 14, cornerRadius: ChakaTheme.radiusCard) {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
@@ -29,16 +32,43 @@ struct NetworkSettingsTab: View {
                                 .font(ChakaFont.metaStrong)
                                 .foregroundStyle(ChakaTheme.porcelain)
                             StatusPill(
-                                text: isTUNPrivileged ? l10n.text(.active) : l10n.text(.systemProxy),
-                                tint: isTUNPrivileged ? ChakaTheme.positive : ChakaTheme.faint
+                                text: helperStatusLabel(helper, fallbackPrivileged: isTUNPrivileged),
+                                tint: helperStatusTint(helper, fallbackPrivileged: isTUNPrivileged)
                             )
                         }
-                        Text(isTUNPrivileged ? l10n.text(.tunModeActiveA11y) : l10n.text(.needsAdminApproval))
+                        Text(helperSubtitle(helper, fallbackPrivileged: isTUNPrivileged))
                             .font(ChakaFont.caption)
                             .foregroundStyle(ChakaTheme.faint)
                     }
                     Spacer()
-                    if isTUNPrivileged {
+                    if helperNeedsUpgrade {
+                        HStack(spacing: 8) {
+                            Button(l10n.text(.updateService)) {
+                                Task { await store.upgradeTUNService() }
+                            }
+                            .buttonStyle(ChakaPrimaryButtonStyle(compact: true))
+                            .disabled(store.isBusy || store.isUpgradingHelper)
+
+                            Button(l10n.text(.removeEllipsis), role: .destructive) {
+                                confirmRemoveTUN = true
+                            }
+                            .buttonStyle(ChakaDestructiveTextButtonStyle())
+                            .font(ChakaFont.metaStrong)
+                            .disabled(store.isBusy || store.isUpgradingHelper)
+                        }
+                        .confirmationDialog(
+                            l10n.text(.removeTunConfirmTitle),
+                            isPresented: $confirmRemoveTUN,
+                            titleVisibility: .visible
+                        ) {
+                            Button(l10n.text(.remove), role: .destructive) {
+                                Task { await store.uninstallTUNService() }
+                            }
+                            Button(l10n.text(.cancel), role: .cancel) {}
+                        } message: {
+                            Text(l10n.text(.removeTunConfirmBody))
+                        }
+                    } else if helperInstalled {
                         Button(l10n.text(.removeEllipsis), role: .destructive) {
                             confirmRemoveTUN = true
                         }
@@ -278,6 +308,59 @@ struct NetworkSettingsTab: View {
             RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
                 .strokeBorder(ChakaTheme.hairline, lineWidth: 1)
         )
+    }
+
+    private func helperStatusLabel(_ helper: HelperInfo?, fallbackPrivileged: Bool) -> String {
+        guard let helper else {
+            return fallbackPrivileged ? l10n.text(.active) : l10n.text(.systemProxy)
+        }
+        switch helper.status {
+        case .ready:
+            return l10n.text(.active)
+        case .outdated:
+            return l10n.text(.helperUpdateAvailable)
+        case .incompatible, .legacy:
+            return l10n.text(.helperUpgradeNeeded)
+        case .notInstalled:
+            return l10n.text(.systemProxy)
+        }
+    }
+
+    private func helperStatusTint(_ helper: HelperInfo?, fallbackPrivileged: Bool) -> Color {
+        guard let helper else {
+            return fallbackPrivileged ? ChakaTheme.positive : ChakaTheme.faint
+        }
+        switch helper.status {
+        case .ready:
+            return ChakaTheme.positive
+        case .outdated:
+            return ChakaTheme.warning
+        case .incompatible, .legacy:
+            return ChakaTheme.danger
+        case .notInstalled:
+            return ChakaTheme.faint
+        }
+    }
+
+    private func helperSubtitle(_ helper: HelperInfo?, fallbackPrivileged: Bool) -> String {
+        guard let helper else {
+            return fallbackPrivileged ? l10n.text(.tunModeActiveA11y) : l10n.text(.needsAdminApproval)
+        }
+        switch helper.status {
+        case .ready:
+            if let mv = helper.mihomoVersion, !mv.isEmpty {
+                return l10n.format(.helperCoreLabel, mv)
+            }
+            return l10n.text(.tunModeActiveA11y)
+        case .outdated:
+            return l10n.text(.helperOutdatedBanner)
+        case .legacy:
+            return l10n.text(.helperLegacyBanner)
+        case .incompatible:
+            return l10n.text(.helperIncompatibleBanner)
+        case .notInstalled:
+            return l10n.text(.needsAdminApproval)
+        }
     }
 
     private func runCheck() {

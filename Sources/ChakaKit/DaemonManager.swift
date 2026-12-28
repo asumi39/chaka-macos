@@ -1,12 +1,19 @@
+import CryptoKit
 import Darwin
 import Foundation
 
 /// Standard macOS runtime paths for Chaka (keeps socket path safely under AF_UNIX limit).
 public enum DaemonPaths {
-    public static let privilegedSocketPath = "/var/run/chaka.sock"
-    public static let privilegedBinaryPath = "/Library/Application Support/Chaka/chaka-daemon"
-    public static let launchDaemonLabel = "xyz.asumi.chaka.daemon"
-    public static let launchDaemonPlist = "/Library/LaunchDaemons/xyz.asumi.chaka.daemon.plist"
+    public static let kernelHelperSocketPath = "/var/run/chaka-kernel.sock"
+    public static let kernelHelperBinaryPath = "/Library/Application Support/Chaka/chaka-kernel-helper"
+    public static let kernelHelperLabel = "xyz.asumi.chaka.kernel"
+    public static let kernelHelperPlist = "/Library/LaunchDaemons/xyz.asumi.chaka.kernel.plist"
+
+    // Legacy monolithic root daemon paths (detected and migrated cleanly on upgrade).
+    public static let legacySocketPath = "/var/run/chaka.sock"
+    public static let legacyBinaryPath = "/Library/Application Support/Chaka/chaka-daemon"
+    public static let legacyLabel = "xyz.asumi.chaka.daemon"
+    public static let legacyPlist = "/Library/LaunchDaemons/xyz.asumi.chaka.daemon.plist"
 
     public static var dataDir: String {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -27,8 +34,8 @@ public enum DaemonPaths {
     }
 }
 
-/// Manages local `chaka-daemon` lifecycle (unprivileged user daemon with rotating
-/// log file and optional root LaunchDaemon helper for real macOS TUN mode).
+/// Manages the user-owned `chaka-daemon` control plane (always matching the bundled
+/// binary SHA-256) and the decoupled privileged `chaka-kernel-helper` LaunchDaemon.
 public final class DaemonManager: @unchecked Sendable {
     private static let maxLogBytes: UInt64 = 2 * 1024 * 1024
 
@@ -59,29 +66,49 @@ public final class DaemonManager: @unchecked Sendable {
         return nil
     }
 
-    /// Ensures a responsive `chaka-daemon` is running, preferring the privileged
-    /// LaunchDaemon socket `/var/run/chaka.sock` when available.
+    /// Computes a streaming lowercase hex SHA-256 digest for the file at `url`.
+    public static func sha256Hex(ofFile url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            return nil
+        }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        let chunkSize = 1024 * 1024
+        while true {
+            let chunk = autoreleasepool {
+                try? handle.read(upToCount: chunkSize)
+            }
+            guard let chunk, !chunk.isEmpty else {
+                break
+            }
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Ensures the user-space control plane `chaka-daemon` is running and matches
+    /// the bundled binary hash. Never attaches to the root helper socket as control plane.
     public func ensureRunning(
         transport: DaemonSocketTransport? = nil,
         socketPath: String = DaemonPaths.socketPath,
         dataDir: String = DaemonPaths.dataDir,
         stub: Bool = false
     ) async throws -> VersionInfo {
-        if !stub {
-            let privTransport = DaemonSocketTransport(socketPath: DaemonPaths.privilegedSocketPath, timeoutSeconds: 2)
-            if let info = try? await privTransport.version() {
-                transport?.setSocketPath(DaemonPaths.privilegedSocketPath)
-                return info
-            }
-        }
-
         transport?.setSocketPath(socketPath)
         let userTransport = DaemonSocketTransport(socketPath: socketPath, timeoutSeconds: 2)
+
+        let binary = findDaemonBinary()
+        let bundledSHA = stub ? nil : binary.flatMap(Self.sha256Hex(ofFile:))
+
         if let info = try? await userTransport.version() {
-            return info
+            if stub || bundledSHA == nil || info.binarySha256 == bundledSHA {
+                return info
+            }
+            // Running user-space control plane is stale; restart cleanly with zero admin prompt.
+            await stopStaleUserDaemon(transport: userTransport, pid: info.pid)
         }
 
-        guard let binary = findDaemonBinary() else {
+        guard let binary else {
             throw RPCError(
                 code: "daemon_missing",
                 message: "Cannot find chaka-daemon binary. Build it via scripts/build-app.sh or set CHAKA_DAEMON_PATH."
@@ -95,6 +122,11 @@ public final class DaemonManager: @unchecked Sendable {
         var args = ["--socket", socketPath, "--data-dir", dataDir]
         if stub {
             args.append("--stub")
+        } else {
+            args.append(contentsOf: [
+                "--kernel-helper-socket", DaemonPaths.kernelHelperSocketPath,
+                "--legacy-socket", DaemonPaths.legacySocketPath,
+            ])
         }
         proc.arguments = args
 
@@ -133,39 +165,67 @@ public final class DaemonManager: @unchecked Sendable {
         throw RPCError(code: "daemon_timeout", message: "Timed out waiting for chaka-daemon socket at \(socketPath)")
     }
 
-    /// Installs and starts the root LaunchDaemon helper via macOS native admin prompt.
-    public func installPrivilegedService(transport: DaemonSocketTransport) async throws -> VersionInfo {
+    private func stopStaleUserDaemon(transport: DaemonSocketTransport, pid: Int?) async {
+        _ = try? await transport.shutdownDaemon()
+        var exited = false
+        for attempt in 0..<25 {
+            try? await Task.sleep(for: .milliseconds(100))
+            if (try? await transport.version()) == nil {
+                exited = true
+                break
+            }
+            if attempt == 10, let pid, pid > 0 {
+                Darwin.kill(pid_t(pid), SIGTERM)
+            }
+        }
+        if !exited, let pid, pid > 0 {
+            Darwin.kill(pid_t(pid), SIGKILL)
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+    }
+
+    /// Installs or upgrades the minimal root `chaka-kernel-helper` LaunchDaemon
+    /// and removes any legacy monolithic `xyz.asumi.chaka.daemon` installation.
+    /// Keeps the user-space control plane running uninterrupted.
+    public func installPrivilegedService(transport: DaemonSocketTransport) async throws -> StateSnapshot {
         guard let binary = findDaemonBinary() else {
-            throw RPCError(code: "daemon_missing", message: "Cannot find chaka-daemon binary to install TUN service.")
+            throw RPCError(code: "daemon_missing", message: "Cannot find chaka-daemon binary to install TUN kernel helper.")
         }
 
         let uid = Darwin.getuid()
         let dataDir = DaemonPaths.dataDir
-        let privBin = DaemonPaths.privilegedBinaryPath
-        let privSock = DaemonPaths.privilegedSocketPath
-        let label = DaemonPaths.launchDaemonLabel
-        let plist = DaemonPaths.launchDaemonPlist
-        let binDir = URL(fileURLWithPath: privBin).deletingLastPathComponent().path
+        let helperBin = DaemonPaths.kernelHelperBinaryPath
+        let helperSock = DaemonPaths.kernelHelperSocketPath
+        let helperLabel = DaemonPaths.kernelHelperLabel
+        let helperPlist = DaemonPaths.kernelHelperPlist
+        let legacyLabel = DaemonPaths.legacyLabel
+        let legacyPlist = DaemonPaths.legacyPlist
+        let legacyBin = DaemonPaths.legacyBinaryPath
+        let legacySock = DaemonPaths.legacySocketPath
+        let binDir = URL(fileURLWithPath: helperBin).deletingLastPathComponent().path
 
         let script = """
         #!/bin/bash
         set -e
+        launchctl bootout "system/\(legacyLabel)" 2>/dev/null || true
+        rm -f "\(legacyPlist)" "\(legacyBin)" "\(legacySock)"
         mkdir -p "\(binDir)"
-        cp "\(binary.path)" "\(privBin)"
-        chown root:wheel "\(privBin)"
-        chmod 755 "\(privBin)"
-        cat > "\(plist)" <<'PLIST'
+        cp "\(binary.path)" "\(helperBin)"
+        chown root:wheel "\(helperBin)"
+        chmod 755 "\(helperBin)"
+        cat > "\(helperPlist)" <<'PLIST'
         <?xml version="1.0" encoding="UTF-8"?>
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
         <plist version="1.0">
         <dict>
             <key>Label</key>
-            <string>\(label)</string>
+            <string>\(helperLabel)</string>
             <key>ProgramArguments</key>
             <array>
-                <string>\(privBin)</string>
+                <string>\(helperBin)</string>
+                <string>--kernel-helper</string>
                 <string>--socket</string>
-                <string>\(privSock)</string>
+                <string>\(helperSock)</string>
                 <string>--socket-uid</string>
                 <string>\(uid)</string>
                 <string>--data-dir</string>
@@ -176,47 +236,54 @@ public final class DaemonManager: @unchecked Sendable {
             <key>KeepAlive</key>
             <true/>
             <key>StandardErrorPath</key>
-            <string>/var/log/chaka-daemon.log</string>
+            <string>/var/log/chaka-kernel-helper.log</string>
             <key>StandardOutPath</key>
-            <string>/var/log/chaka-daemon.log</string>
+            <string>/var/log/chaka-kernel-helper.log</string>
         </dict>
         </plist>
         PLIST
-        chown root:wheel "\(plist)"
-        chmod 644 "\(plist)"
+        chown root:wheel "\(helperPlist)"
+        chmod 644 "\(helperPlist)"
         chown -R "\(uid)" "\(dataDir)" 2>/dev/null || true
-        launchctl bootout "system/\(label)" 2>/dev/null || true
+        launchctl bootout "system/\(helperLabel)" 2>/dev/null || true
         sleep 0.4
-        launchctl bootstrap system "\(plist)"
+        launchctl bootstrap system "\(helperPlist)"
         """
 
         try await runPrivilegedScript(script)
-        stopIfOwned()
-        transport.setSocketPath(privSock)
 
-        let probe = DaemonSocketTransport(socketPath: privSock, timeoutSeconds: 2)
         for _ in 0..<40 {
-            if let info = try? await probe.version() {
-                return info
+            if let snap = try? await transport.fetchState(),
+               snap.helper?.status == .ready,
+               snap.isTunPrivileged {
+                return snap
             }
             try await Task.sleep(for: .milliseconds(100))
         }
-        throw RPCError(code: "tun_service_timeout", message: "TUN service started but socket \(privSock) did not respond")
+        if let snap = try? await transport.fetchState(), snap.isTunPrivileged {
+            return snap
+        }
+        throw RPCError(code: "tun_service_timeout", message: "TUN kernel helper started but socket \(helperSock) did not respond")
     }
 
-    /// Removes the root LaunchDaemon helper and reconnects to the unprivileged user daemon.
+    /// Removes both the decoupled kernel helper and any legacy monolithic LaunchDaemon.
     public func uninstallPrivilegedService(transport: DaemonSocketTransport) async throws {
         let uid = Darwin.getuid()
         let dataDir = DaemonPaths.dataDir
-        let label = DaemonPaths.launchDaemonLabel
-        let plist = DaemonPaths.launchDaemonPlist
-        let privBin = DaemonPaths.privilegedBinaryPath
-        let privSock = DaemonPaths.privilegedSocketPath
+        let helperLabel = DaemonPaths.kernelHelperLabel
+        let helperPlist = DaemonPaths.kernelHelperPlist
+        let helperBin = DaemonPaths.kernelHelperBinaryPath
+        let helperSock = DaemonPaths.kernelHelperSocketPath
+        let legacyLabel = DaemonPaths.legacyLabel
+        let legacyPlist = DaemonPaths.legacyPlist
+        let legacyBin = DaemonPaths.legacyBinaryPath
+        let legacySock = DaemonPaths.legacySocketPath
         let script = """
         #!/bin/bash
-        launchctl bootout "system/\(label)" 2>/dev/null || true
+        launchctl bootout "system/\(helperLabel)" 2>/dev/null || true
+        launchctl bootout "system/\(legacyLabel)" 2>/dev/null || true
         sleep 0.4
-        rm -f "\(plist)" "\(privBin)" "\(privSock)"
+        rm -f "\(helperPlist)" "\(helperBin)" "\(helperSock)" "\(legacyPlist)" "\(legacyBin)" "\(legacySock)"
         chown -R "\(uid)" "\(dataDir)" 2>/dev/null || true
         """
         try await runPrivilegedScript(script)

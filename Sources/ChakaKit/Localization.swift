@@ -255,6 +255,21 @@ public struct L10n: Sendable {
         case openInBrowser
         case reloadPage
         case failedToLoadPage
+        case helperOutdatedBanner
+        case helperLegacyBanner
+        case helperIncompatibleBanner
+        case updateService
+        case helperUpdateAvailable
+        case helperUpgradeNeeded
+        case autoInstallUpdates
+        case autoInstallUpdatesSubtitle
+        case updateNow
+        case restartToUpdate
+        case downloadingUpdate
+        case verifyingUpdate
+        case installingUpdate
+        case updateReadyToRestart
+        case helperCoreLabel
 
         // Regions & protocol subtitles
         case regionUSDirect
@@ -508,6 +523,21 @@ public struct L10n: Sendable {
         .openInBrowser: "Open in Browser",
         .reloadPage: "Reload",
         .failedToLoadPage: "Unable to load page",
+        .helperOutdatedBanner: "Network service update available",
+        .helperLegacyBanner: "Network service needs upgrade for decoupled mode",
+        .helperIncompatibleBanner: "Network service is incompatible with this version",
+        .updateService: "Update Service",
+        .helperUpdateAvailable: "Update available",
+        .helperUpgradeNeeded: "Upgrade needed",
+        .autoInstallUpdates: "Auto-download updates",
+        .autoInstallUpdatesSubtitle: "Verify and prepare updates in the background",
+        .updateNow: "Update Now",
+        .restartToUpdate: "Restart to Update",
+        .downloadingUpdate: "Downloading update… %@",
+        .verifyingUpdate: "Verifying update…",
+        .installingUpdate: "Preparing restart…",
+        .updateReadyToRestart: "Version %@ is ready to install.",
+        .helperCoreLabel: "Helper core %@",
 
         .regionUSDirect: "United States",
         .regionJPDirect: "Japan",
@@ -707,6 +737,21 @@ public struct L10n: Sendable {
         .openInBrowser: "在浏览器中打开",
         .reloadPage: "重新加载",
         .failedToLoadPage: "页面加载失败",
+        .helperOutdatedBanner: "后台网络服务有可用更新",
+        .helperLegacyBanner: "后台网络服务需升级以启用解耦架构",
+        .helperIncompatibleBanner: "后台网络服务与当前版本不兼容",
+        .updateService: "更新服务",
+        .helperUpdateAvailable: "可更新",
+        .helperUpgradeNeeded: "需要升级",
+        .autoInstallUpdates: "自动下载更新",
+        .autoInstallUpdatesSubtitle: "在后台校验并准备更新，重启即可安装",
+        .updateNow: "立即更新",
+        .restartToUpdate: "重启并更新",
+        .downloadingUpdate: "正在下载更新… %@",
+        .verifyingUpdate: "正在校验更新…",
+        .installingUpdate: "正在准备重启…",
+        .updateReadyToRestart: "版本 %@ 已准备就绪，重启即可完成更新。",
+        .helperCoreLabel: "服务内核 %@",
 
         .regionUSDirect: "美国",
         .regionJPDirect: "日本",
@@ -906,6 +951,21 @@ public struct L10n: Sendable {
         .openInBrowser: "在瀏覽器中開啟",
         .reloadPage: "重新載入",
         .failedToLoadPage: "頁面載入失敗",
+        .helperOutdatedBanner: "背景網路服務有可用更新",
+        .helperLegacyBanner: "背景網路服務需升級以啟用解耦架構",
+        .helperIncompatibleBanner: "背景網路服務與目前版本不相容",
+        .updateService: "更新服務",
+        .helperUpdateAvailable: "可更新",
+        .helperUpgradeNeeded: "需要升級",
+        .autoInstallUpdates: "自動下載更新",
+        .autoInstallUpdatesSubtitle: "在背景校驗並準備更新，重啟即可安裝",
+        .updateNow: "立即更新",
+        .restartToUpdate: "重啟並更新",
+        .downloadingUpdate: "正在下載更新… %@",
+        .verifyingUpdate: "正在校驗更新…",
+        .installingUpdate: "正在準備重啟…",
+        .updateReadyToRestart: "版本 %@ 已準備就緒，重啟即可完成更新。",
+        .helperCoreLabel: "服務核心 %@",
 
         .regionUSDirect: "美國",
         .regionJPDirect: "日本",

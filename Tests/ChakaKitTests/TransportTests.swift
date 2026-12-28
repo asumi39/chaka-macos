@@ -143,6 +143,60 @@ final class TransportTests: XCTestCase {
         XCTAssertFalse(ann.isExpired)
     }
 
+    func testVersionInfoAndHelperInfoDecodeAndEquality() throws {
+        let verJSON = """
+        {
+          "coreVersion": "0.2.0",
+          "protocolVersion": "1.0",
+          "minMihomoVersion": "1.19.13",
+          "kernelMode": "mihomo/v1.19.36",
+          "binarySha256": "deadbeef",
+          "pid": 4321
+        }
+        """
+        let ver = try JSONDecoder().decode(VersionInfo.self, from: Data(verJSON.utf8))
+        XCTAssertEqual(ver.binarySha256, "deadbeef")
+        XCTAssertEqual(ver.pid, 4321)
+
+        let makeSnap: (String, Int64) throws -> StateSnapshot = { status, ts in
+            let s = """
+            {
+              "connected": false,
+              "trayState": "off",
+              "mode": "rule",
+              "tunnelMode": "system_proxy",
+              "selectedNode": "",
+              "account": {
+                "bound": true,
+                "quota": { "uploadBytes": 0, "downloadBytes": 0, "totalBytes": 0, "expireUnix": 0 }
+              },
+              "groups": [],
+              "tailnets": [],
+              "systemTailscaleAvailable": false,
+              "helper": {
+                "status": "\(status)",
+                "installed": true,
+                "upToDate": \(status == "ready"),
+                "mihomoVersion": "v1.19.36"
+              },
+              "updatedAtUnix": \(ts)
+            }
+            """
+            return try JSONDecoder().decode(StateSnapshot.self, from: Data(s.utf8))
+        }
+
+        let ready1 = try makeSnap("ready", 100)
+        let ready2 = try makeSnap("ready", 200)
+        let outdated = try makeSnap("outdated", 200)
+        let legacy = try makeSnap("legacy", 200)
+
+        XCTAssertTrue(ready1.isSemanticallyEqual(to: ready2))
+        XCTAssertFalse(ready1.isSemanticallyEqual(to: outdated))
+        XCTAssertFalse(ready1.helper?.needsUpgrade ?? true)
+        XCTAssertTrue(outdated.helper?.needsUpgrade ?? false)
+        XCTAssertTrue(legacy.helper?.needsUpgrade ?? false)
+    }
+
     func testLiveDaemonSocketRoundTripWhenConfigured() async throws {
         guard let sock = ProcessInfo.processInfo.environment["CHAKA_E2E_SOCKET"], !sock.isEmpty else {
             throw XCTSkip("Set CHAKA_E2E_SOCKET to run cross-language Go <-> Swift IPC test")
