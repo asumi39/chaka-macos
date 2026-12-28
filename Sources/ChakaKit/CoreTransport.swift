@@ -65,6 +65,14 @@ public extension CoreTransport {
         try await call(method: "tailnet.addEmbedded", params: params)
     }
 
+    func startTailnetLogin(_ params: StartTailnetLoginParams) async throws -> TailnetProfile {
+        try await call(method: "tailnet.startLogin", params: params)
+    }
+
+    func cancelTailnetLogin(id: String) async throws -> StateSnapshot {
+        try await call(method: "tailnet.cancelLogin", params: TailnetIDParams(id: id))
+    }
+
     func removeTailnet(id: String) async throws -> TailnetListResult {
         try await call(method: "tailnet.remove", params: TailnetIDParams(id: id))
     }

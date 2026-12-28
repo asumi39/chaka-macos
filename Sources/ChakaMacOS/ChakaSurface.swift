@@ -317,6 +317,7 @@ struct ChakaSurface: View {
                                 name: l10n.text(.off),
                                 isOff: true,
                                 isSystem: false,
+                                isPending: false,
                                 needsAuth: false,
                                 active: store.state?.activeTailnetId == nil
                             ) {
@@ -324,19 +325,32 @@ struct ChakaSurface: View {
                             }
 
                             ForEach(profiles) { ts in
+                                let isPending = (ts.status == "starting" || ts.status == "needs_auth")
                                 tailnetChip(
                                     name: ts.name,
                                     isOff: false,
                                     isSystem: ts.driver == .system,
+                                    isPending: isPending,
                                     needsAuth: (ts.authUrl?.isEmpty == false),
                                     active: ts.active
                                 ) {
-                                    Task { await store.switchTailnet(id: ts.id) }
+                                    if ts.status == "needs_auth", let auth = ts.authUrl, let url = URL(string: auth) {
+                                        NSWorkspace.shared.open(url)
+                                    } else if ts.status == "starting" {
+                                        return
+                                    } else {
+                                        Task { await store.switchTailnet(id: ts.id) }
+                                    }
                                 }
                                 .contextMenu {
                                     if let auth = ts.authUrl, let url = URL(string: auth) {
                                         Button(l10n.text(.authorizeInBrowser)) {
                                             NSWorkspace.shared.open(url)
+                                        }
+                                    }
+                                    if isPending {
+                                        Button(l10n.text(.cancelSignIn), role: .destructive) {
+                                            Task { await store.cancelTailnetLogin(id: ts.id) }
                                         }
                                     }
                                     if let ip = ts.ips?.first {
@@ -350,7 +364,7 @@ struct ChakaSurface: View {
                                             Task { await store.switchTailnet(id: nil) }
                                         }
                                     }
-                                    if ts.driver == .embedded {
+                                    if ts.driver == .embedded && !isPending {
                                         Divider()
                                         Button(l10n.text(.removeEllipsis), role: .destructive) {
                                             tailnetToRemove = ts
@@ -389,13 +403,16 @@ struct ChakaSurface: View {
         name: String,
         isOff: Bool,
         isSystem: Bool,
+        isPending: Bool,
         needsAuth: Bool,
         active: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        let dotColor: Color = active
-            ? (isOff ? ChakaTheme.muted : ChakaTheme.glacier)
-            : Color.white.opacity(0.20)
+        let dotColor: Color = isPending
+            ? ChakaTheme.warning
+            : (active
+                ? (isOff ? ChakaTheme.muted : ChakaTheme.glacier)
+                : Color.white.opacity(0.20))
 
         return Button(action: action) {
             HStack(spacing: 5) {

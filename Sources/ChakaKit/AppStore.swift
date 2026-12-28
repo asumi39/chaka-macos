@@ -68,6 +68,10 @@ public final class AppStore {
         state?.activeTailnet?.name
     }
 
+    public var hasPendingTailnetAuth: Bool {
+        state?.tailnets.contains { $0.status == "starting" || $0.status == "needs_auth" } ?? false
+    }
+
     public var activeModeLabel: String {
         guard let s = state else { return l10n.text(.systemProxy) }
         return s.tunnelMode == .tun ? l10n.text(.tun) : l10n.text(.systemProxy)
@@ -148,8 +152,9 @@ public final class AppStore {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
+                let interval: Duration = (self?.hasPendingTailnetAuth ?? false) ? .milliseconds(1500) : .seconds(5)
                 do {
-                    try await Task.sleep(for: .seconds(5))
+                    try await Task.sleep(for: interval)
                 } catch {
                     break
                 }
@@ -356,6 +361,35 @@ public final class AppStore {
         await runAction {
             _ = try await self.transport.addEmbeddedTailnet(params)
             self.state = try await self.transport.fetchState()
+        }
+    }
+
+    public func startTailnetLogin(_ params: StartTailnetLoginParams) async -> TailnetProfile? {
+        guard !isBusy else { return nil }
+        isBusy = true
+        errorMessage = nil
+        defer { isBusy = false }
+        do {
+            let profile = try await transport.startTailnetLogin(params)
+            self.state = try? await transport.fetchState()
+            if let auth = profile.authUrl, let url = URL(string: auth) {
+                NSWorkspace.shared.open(url)
+            }
+            return profile
+        } catch let err as RPCError where err.code == "method_not_found" {
+            self.errorMessage = l10n.text(.tailnetRequiresDaemonUpdate)
+            return nil
+        } catch {
+            self.errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    public func cancelTailnetLogin(id: String) async {
+        do {
+            self.state = try await transport.cancelTailnetLogin(id: id)
+        } catch {
+            self.errorMessage = error.localizedDescription
         }
     }
 

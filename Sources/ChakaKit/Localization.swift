@@ -126,6 +126,7 @@ public struct L10n: Sendable {
         case tailnetNoneConnected
         case addTailnetProfileHelp
         case addTailnetTitle
+        case tailnetOAuthSubtitle
         case systemTailscale
         case tailnetNeedsAuthHelp
         case authorizeInBrowser
@@ -133,17 +134,24 @@ public struct L10n: Sendable {
         case removeTailnetConfirmTitle
         case removeTailnetConfirmBody
         case fieldName
-        case fieldNamePlaceholder
+        case fieldNameOptionalPlaceholder
         case fieldHostname
         case fieldHostnamePlaceholder
         case fieldAuthKey
         case fieldAuthKeyPlaceholder
-        case fieldServerURL
-        case fieldServerURLPlaceholder
         case fieldExitNode
         case fieldExitNodePlaceholder
         case acceptSubnetRoutes
-        case invalidServerURL
+        case advancedOptions
+        case signInWithTailscale
+        case waitingForTailscaleSignIn
+        case waitingForTailscaleSignInBody
+        case openBrowser
+        case copyLink
+        case copied
+        case cancelSignIn
+        case tailnetRequiresDaemonUpdate
+        case tailnetNameRequiredForKey
 
         // Lines
         case lines
@@ -333,24 +341,32 @@ public struct L10n: Sendable {
         .tailnetNoneConnected: "None connected",
         .addTailnetProfileHelp: "Add a tailnet profile",
         .addTailnetTitle: "Add Tailnet",
+        .tailnetOAuthSubtitle: "Sign in with your official Tailscale account in the browser.",
         .systemTailscale: "System Tailscale",
-        .tailnetNeedsAuthHelp: "Sign-in required — right-click to authorize",
+        .tailnetNeedsAuthHelp: "Sign-in required — click to open browser",
         .authorizeInBrowser: "Authorize in Browser",
         .copyIPFormat: "Copy IP (%@)",
         .removeTailnetConfirmTitle: "Remove “%@”?",
         .removeTailnetConfirmBody: "This removes the saved tailnet configuration from Chaka.",
         .fieldName: "Name",
-        .fieldNamePlaceholder: "Home or Work",
+        .fieldNameOptionalPlaceholder: "Personal or Work (optional)",
         .fieldHostname: "Hostname",
         .fieldHostnamePlaceholder: "chaka-mac (optional)",
         .fieldAuthKey: "Auth key",
         .fieldAuthKeyPlaceholder: "tskey-auth-... (optional)",
-        .fieldServerURL: "Server URL",
-        .fieldServerURLPlaceholder: "Default or custom URL (optional)",
         .fieldExitNode: "Exit node",
         .fieldExitNodePlaceholder: "IP or node name (optional)",
         .acceptSubnetRoutes: "Accept subnet routes",
-        .invalidServerURL: "Enter a valid server URL (for example https://headscale.example.com).",
+        .advancedOptions: "Advanced",
+        .signInWithTailscale: "Sign in with Tailscale",
+        .waitingForTailscaleSignIn: "Waiting for Tailscale sign-in…",
+        .waitingForTailscaleSignInBody: "Finish signing in using your browser. Chaka will connect automatically.",
+        .openBrowser: "Open Browser",
+        .copyLink: "Copy Link",
+        .copied: "Copied",
+        .cancelSignIn: "Cancel Sign-In",
+        .tailnetRequiresDaemonUpdate: "Update the All-app routing helper in Settings to use Tailscale browser sign-in.",
+        .tailnetNameRequiredForKey: "Enter a name when using an auth key.",
 
         .lines: "Lines",
         .ping: "Ping",
@@ -482,24 +498,32 @@ public struct L10n: Sendable {
         .tailnetNoneConnected: "未连接",
         .addTailnetProfileHelp: "添加 Tailnet 配置",
         .addTailnetTitle: "添加 Tailnet",
+        .tailnetOAuthSubtitle: "在浏览器中登录官方 Tailscale 账号。",
         .systemTailscale: "系统 Tailscale",
-        .tailnetNeedsAuthHelp: "需要授权登录，右键点击打开浏览器",
+        .tailnetNeedsAuthHelp: "需要授权登录，点击打开浏览器",
         .authorizeInBrowser: "在浏览器中授权",
         .copyIPFormat: "复制 IP (%@)",
         .removeTailnetConfirmTitle: "移除「%@」？",
         .removeTailnetConfirmBody: "这将从 Chaka 中删除已保存的 Tailnet 配置。",
         .fieldName: "名称",
-        .fieldNamePlaceholder: "家里或公司",
+        .fieldNameOptionalPlaceholder: "个人或工作（可选）",
         .fieldHostname: "主机名",
         .fieldHostnamePlaceholder: "chaka-mac（可选）",
         .fieldAuthKey: "授权密钥",
         .fieldAuthKeyPlaceholder: "tskey-auth-...（可选）",
-        .fieldServerURL: "服务器地址",
-        .fieldServerURLPlaceholder: "默认或自定义地址（可选）",
         .fieldExitNode: "出口节点",
         .fieldExitNodePlaceholder: "IP 或节点名（可选）",
         .acceptSubnetRoutes: "接收子网路由",
-        .invalidServerURL: "请输入有效的服务器地址（例如 https://headscale.example.com）。",
+        .advancedOptions: "高级选项",
+        .signInWithTailscale: "使用 Tailscale 登录",
+        .waitingForTailscaleSignIn: "正在等待 Tailscale 登录…",
+        .waitingForTailscaleSignInBody: "请在浏览器中完成授权，Chaka 会自动连接。",
+        .openBrowser: "打开浏览器",
+        .copyLink: "复制链接",
+        .copied: "已复制",
+        .cancelSignIn: "取消登录",
+        .tailnetRequiresDaemonUpdate: "请在设置中重新启用“全应用接管”以更新后台服务后使用 Tailscale 浏览器登录。",
+        .tailnetNameRequiredForKey: "使用授权密钥时请填写名称。",
 
         .lines: "线路",
         .ping: "测速",
@@ -631,24 +655,32 @@ public struct L10n: Sendable {
         .tailnetNoneConnected: "未連線",
         .addTailnetProfileHelp: "新增 Tailnet 設定",
         .addTailnetTitle: "新增 Tailnet",
+        .tailnetOAuthSubtitle: "在瀏覽器中登入官方 Tailscale 帳號。",
         .systemTailscale: "系統 Tailscale",
-        .tailnetNeedsAuthHelp: "需要授權登入，右鍵點擊開啟瀏覽器",
+        .tailnetNeedsAuthHelp: "需要授權登入，點擊開啟瀏覽器",
         .authorizeInBrowser: "在瀏覽器中授權",
         .copyIPFormat: "複製 IP (%@)",
         .removeTailnetConfirmTitle: "移除「%@」？",
         .removeTailnetConfirmBody: "這將從 Chaka 中刪除已儲存的 Tailnet 設定。",
         .fieldName: "名稱",
-        .fieldNamePlaceholder: "家裡或公司",
+        .fieldNameOptionalPlaceholder: "個人或工作（選填）",
         .fieldHostname: "主機名稱",
         .fieldHostnamePlaceholder: "chaka-mac（選填）",
         .fieldAuthKey: "授權金鑰",
         .fieldAuthKeyPlaceholder: "tskey-auth-...（選填）",
-        .fieldServerURL: "伺服器網址",
-        .fieldServerURLPlaceholder: "預設或自訂網址（選填）",
         .fieldExitNode: "出口節點",
         .fieldExitNodePlaceholder: "IP 或節點名稱（選填）",
         .acceptSubnetRoutes: "接受子網路路由",
-        .invalidServerURL: "請輸入有效的伺服器網址（例如 https://headscale.example.com）。",
+        .advancedOptions: "進階選項",
+        .signInWithTailscale: "使用 Tailscale 登入",
+        .waitingForTailscaleSignIn: "正在等待 Tailscale 登入…",
+        .waitingForTailscaleSignInBody: "請在瀏覽器中完成授權，Chaka 會自動連線。",
+        .openBrowser: "開啟瀏覽器",
+        .copyLink: "複製連結",
+        .copied: "已複製",
+        .cancelSignIn: "取消登入",
+        .tailnetRequiresDaemonUpdate: "請在設定中重新啟用「全應用接管」以更新背景服務後使用 Tailscale 瀏覽器登入。",
+        .tailnetNameRequiredForKey: "使用授權金鑰時請填寫名稱。",
 
         .lines: "線路",
         .ping: "測速",

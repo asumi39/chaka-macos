@@ -165,6 +165,7 @@ public struct TailnetProfile: Codable, Identifiable, Sendable, Equatable {
     public let active: Bool
     public let authUrl: String?
     public let status: String?
+    public let error: String?
 }
 
 public struct StateSnapshot: Codable, Sendable, Equatable {
@@ -258,6 +259,31 @@ public struct TailnetListResult: Codable, Sendable {
     public let systemAvailable: Bool
     public let activeId: String?
     public let profiles: [TailnetProfile]
+}
+
+public struct StartTailnetLoginParams: Encodable, Sendable {
+    public let name: String?
+    public let hostname: String?
+    public let acceptRoutes: Bool
+    public let exitNode: String?
+    public let exitNodeAllowLanAccess: Bool
+    public let subnetRoutes: [String]?
+
+    public init(
+        name: String? = nil,
+        hostname: String? = nil,
+        acceptRoutes: Bool = true,
+        exitNode: String? = nil,
+        exitNodeAllowLanAccess: Bool = false,
+        subnetRoutes: [String]? = nil
+    ) {
+        self.name = name
+        self.hostname = hostname
+        self.acceptRoutes = acceptRoutes
+        self.exitNode = exitNode
+        self.exitNodeAllowLanAccess = exitNodeAllowLanAccess
+        self.subnetRoutes = subnetRoutes
+    }
 }
 
 public struct AddEmbeddedTailnetParams: Encodable, Sendable {

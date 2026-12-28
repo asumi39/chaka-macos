@@ -6,59 +6,73 @@ struct AddTailnetSheet: View {
     let store: AppStore
     var isPopover: Bool = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var name = ""
     @State private var hostname = ""
     @State private var authKey = ""
-    @State private var controlUrl = ""
     @State private var acceptRoutes = true
     @State private var exitNode = ""
+    @State private var showAdvanced = false
     @State private var localError: String? = nil
 
+    @State private var pendingProfileID: String? = nil
+    @State private var pendingAuthURL: String? = nil
+    @State private var copiedLink = false
+    @State private var didComplete = false
+
     private enum Field: Hashable {
-        case name, hostname, authKey, controlUrl, exitNode
+        case name, hostname, authKey, exitNode
     }
     @FocusState private var focused: Field?
 
     private var l10n: L10n { store.l10n }
 
-    private var canAdd: Bool {
-        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.isBusy
+    private var usingAuthKey: Bool {
+        !authKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var canSubmit: Bool {
+        guard !store.isBusy else { return false }
+        if usingAuthKey {
+            return !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return true
+    }
+
+    private var pendingProfile: TailnetProfile? {
+        guard let id = pendingProfileID else { return nil }
+        return store.state?.tailnets.first { $0.id == id }
+    }
+
+    private var liveAuthURL: String? {
+        if let u = pendingProfile?.authUrl, !u.isEmpty { return u }
+        return pendingAuthURL
     }
 
     var body: some View {
         ZStack {
             ChakaBackdrop()
             VStack(alignment: .leading, spacing: 12) {
-                Text(l10n.text(.addTailnetTitle))
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(ChakaTheme.porcelain)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(l10n.text(.addTailnetTitle))
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(ChakaTheme.porcelain)
+                    Text(l10n.text(.tailnetOAuthSubtitle))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(ChakaTheme.muted)
+                        .lineLimit(2)
+                }
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
-                        ChakaCard(padding: 12, cornerRadius: ChakaTheme.radiusCard) {
-                            VStack(spacing: 9) {
-                                fieldRow(l10n.text(.fieldName), placeholder: l10n.text(.fieldNamePlaceholder), text: $name, field: .name)
-                                fieldRow(l10n.text(.fieldHostname), placeholder: l10n.text(.fieldHostnamePlaceholder), text: $hostname, field: .hostname)
-                                secureRow(l10n.text(.fieldAuthKey), placeholder: l10n.text(.fieldAuthKeyPlaceholder), text: $authKey, field: .authKey)
-                                fieldRow(l10n.text(.fieldServerURL), placeholder: l10n.text(.fieldServerURLPlaceholder), text: $controlUrl, field: .controlUrl)
-                                fieldRow(l10n.text(.fieldExitNode), placeholder: l10n.text(.fieldExitNodePlaceholder), text: $exitNode, field: .exitNode)
-
-                                Rectangle()
-                                    .fill(ChakaTheme.hairline)
-                                    .frame(height: 1)
-                                    .padding(.vertical, 2)
-
-                                Toggle(l10n.text(.acceptSubnetRoutes), isOn: $acceptRoutes)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(ChakaTheme.porcelain)
-                                    .toggleStyle(.switch)
-                                    .controlSize(.small)
-                                    .tint(ChakaTheme.glacier)
-                            }
+                        if pendingProfileID != nil {
+                            waitingCard
+                        } else {
+                            formCard
                         }
 
-                        if let err = localError ?? store.errorMessage, !err.isEmpty {
+                        if let err = localError ?? pendingProfile?.error ?? store.errorMessage, !err.isEmpty {
                             Text(err)
                                 .font(.system(size: 11))
                                 .foregroundStyle(ChakaTheme.danger)
@@ -72,61 +86,251 @@ struct AddTailnetSheet: View {
 
                 HStack(spacing: 8) {
                     Spacer()
-                    Button(l10n.text(.cancel)) { dismiss() }
-                        .buttonStyle(ChakaTextButtonStyle())
-                        .keyboardShortcut(.cancelAction)
-                        .font(.system(size: 12))
-
-                    Button {
-                        submit()
-                    } label: {
-                        HStack(spacing: 5) {
-                            if store.isBusy {
-                                ProgressView().controlSize(.mini).tint(.white)
-                            }
-                            Text(l10n.text(.add))
-                                .font(.system(size: 12, weight: .semibold))
-                        }
-                        .padding(.horizontal, 14)
-                        .frame(height: 28)
-                        .background(
-                            RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
-                                .fill(canAdd ? ChakaTheme.cobaltFill : ChakaTheme.surfaceHover)
-                        )
-                        .foregroundStyle(canAdd ? Color.white : ChakaTheme.faint)
+                    Button(l10n.text(.cancel)) {
+                        cancelAndDismiss()
                     }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!canAdd)
+                    .buttonStyle(ChakaTextButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+                    .font(.system(size: 12))
+
+                    if pendingProfileID == nil {
+                        Button {
+                            submit()
+                        } label: {
+                            HStack(spacing: 5) {
+                                if store.isBusy {
+                                    ProgressView().controlSize(.mini).tint(.white)
+                                }
+                                Text(usingAuthKey ? l10n.text(.add) : l10n.text(.signInWithTailscale))
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(height: 28)
+                            .background(
+                                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                                    .fill(canSubmit ? ChakaTheme.cobaltFill : ChakaTheme.surfaceHover)
+                            )
+                            .foregroundStyle(canSubmit ? Color.white : ChakaTheme.faint)
+                        }
+                        .buttonStyle(.plain)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(!canSubmit)
+                    }
                 }
             }
             .padding(18)
         }
         .preferredColorScheme(.dark)
-        .frame(width: isPopover ? 336 : 368, height: 356)
+        .frame(width: isPopover ? 336 : 368, height: 344)
         .onAppear { focused = .name }
-        .onExitCommand { dismiss() }
+        .onExitCommand { cancelAndDismiss() }
+        .onChange(of: store.state?.tailnets) { _, tailnets in
+            guard let id = pendingProfileID else { return }
+            guard let prof = tailnets?.first(where: { $0.id == id }) else { return }
+            if let auth = prof.authUrl, !auth.isEmpty {
+                pendingAuthURL = auth
+            }
+            if prof.status == "error", let err = prof.error, !err.isEmpty {
+                localError = err
+                return
+            }
+            if prof.active || prof.status == "connected" || prof.status == "idle" {
+                didComplete = true
+                dismiss()
+            }
+        }
+        .onDisappear {
+            if let id = pendingProfileID, !didComplete {
+                Task { await store.cancelTailnetLogin(id: id) }
+            }
+        }
+    }
+
+    private var formCard: some View {
+        ChakaCard(padding: 12, cornerRadius: ChakaTheme.radiusCard) {
+            VStack(spacing: 9) {
+                fieldRow(l10n.text(.fieldName), placeholder: l10n.text(.fieldNameOptionalPlaceholder), text: $name, field: .name)
+
+                Rectangle()
+                    .fill(ChakaTheme.hairline)
+                    .frame(height: 1)
+                    .padding(.vertical, 1)
+
+                Toggle(l10n.text(.acceptSubnetRoutes), isOn: $acceptRoutes)
+                    .font(.system(size: 12))
+                    .foregroundStyle(ChakaTheme.porcelain)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .tint(ChakaTheme.glacier)
+
+                Rectangle()
+                    .fill(ChakaTheme.hairline)
+                    .frame(height: 1)
+                    .padding(.vertical, 1)
+
+                Button {
+                    if reduceMotion {
+                        showAdvanced.toggle()
+                    } else {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            showAdvanced.toggle()
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(ChakaTheme.faint)
+                            .rotationEffect(.degrees(showAdvanced ? 90 : 0))
+                        Text(l10n.text(.advancedOptions))
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(ChakaTheme.muted)
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                    .padding(.vertical, 2)
+                }
+                .buttonStyle(.plain)
+
+                if showAdvanced {
+                    VStack(spacing: 9) {
+                        fieldRow(l10n.text(.fieldHostname), placeholder: l10n.text(.fieldHostnamePlaceholder), text: $hostname, field: .hostname)
+                        fieldRow(l10n.text(.fieldExitNode), placeholder: l10n.text(.fieldExitNodePlaceholder), text: $exitNode, field: .exitNode)
+                        secureRow(l10n.text(.fieldAuthKey), placeholder: l10n.text(.fieldAuthKeyPlaceholder), text: $authKey, field: .authKey)
+                    }
+                    .padding(.top, 2)
+                }
+            }
+        }
+    }
+
+    private var waitingCard: some View {
+        ChakaCard(padding: 16, cornerRadius: ChakaTheme.radiusCard) {
+            VStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(ChakaTheme.glacier)
+
+                VStack(spacing: 4) {
+                    Text(l10n.text(.waitingForTailscaleSignIn))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(ChakaTheme.porcelain)
+                    Text(l10n.text(.waitingForTailscaleSignInBody))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(ChakaTheme.muted)
+                        .multilineTextAlignment(.center)
+                }
+
+                if let auth = liveAuthURL, let url = URL(string: auth) {
+                    HStack(spacing: 8) {
+                        Button {
+                            NSWorkspace.shared.open(url)
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "arrow.up.right.square")
+                                    .font(.system(size: 11))
+                                Text(l10n.text(.openBrowser))
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(height: 28)
+                            .background(
+                                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                                    .fill(ChakaTheme.cobaltFill)
+                            )
+                            .foregroundStyle(Color.white)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(auth, forType: .string)
+                            copiedLink = true
+                            Task {
+                                try? await Task.sleep(for: .seconds(2))
+                                copiedLink = false
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: copiedLink ? "checkmark" : "doc.on.doc")
+                                    .font(.system(size: 10.5))
+                                Text(copiedLink ? l10n.text(.copied) : l10n.text(.copyLink))
+                                    .font(.system(size: 12, weight: .medium))
+                            }
+                            .padding(.horizontal, 11)
+                            .frame(height: 28)
+                            .background(
+                                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                                    .fill(ChakaTheme.surfaceHover)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                                    .strokeBorder(ChakaTheme.hairlineStrong, lineWidth: 1)
+                            )
+                            .foregroundStyle(ChakaTheme.porcelain)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+        }
     }
 
     private func submit() {
         localError = nil
-        if let rawURL = opt(controlUrl), let parsed = URL(string: rawURL), parsed.scheme == nil || parsed.host == nil {
-            localError = l10n.text(.invalidServerURL)
+        if usingAuthKey {
+            let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedName.isEmpty else {
+                localError = l10n.text(.tailnetNameRequiredForKey)
+                return
+            }
+            let params = AddEmbeddedTailnetParams(
+                name: trimmedName,
+                hostname: opt(hostname),
+                authKey: opt(authKey),
+                controlUrl: nil,
+                acceptRoutes: acceptRoutes,
+                exitNode: opt(exitNode)
+            )
+            Task {
+                if await store.addEmbeddedTailnet(params) {
+                    didComplete = true
+                    dismiss()
+                }
+            }
             return
         }
-        let params = AddEmbeddedTailnetParams(
-            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+
+        let params = StartTailnetLoginParams(
+            name: opt(name),
             hostname: opt(hostname),
-            authKey: opt(authKey),
-            controlUrl: opt(controlUrl),
             acceptRoutes: acceptRoutes,
             exitNode: opt(exitNode)
         )
         Task {
-            if await store.addEmbeddedTailnet(params) {
-                dismiss()
+            if let prof = await store.startTailnetLogin(params) {
+                pendingProfileID = prof.id
+                pendingAuthURL = prof.authUrl
+                if prof.active || prof.status == "connected" || prof.status == "idle" {
+                    didComplete = true
+                    dismiss()
+                }
             }
         }
+    }
+
+    private func cancelAndDismiss() {
+        if let id = pendingProfileID, !didComplete {
+            pendingProfileID = nil
+            Task {
+                await store.cancelTailnetLogin(id: id)
+                dismiss()
+            }
+            return
+        }
+        dismiss()
     }
 
     private func fieldRow(_ label: String, placeholder: String, text: Binding<String>, field: Field) -> some View {
