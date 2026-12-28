@@ -93,7 +93,7 @@ struct AccountSettingsTab: View {
 
                     ChakaDivider()
 
-                    VStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         detailRow(l10n.text(.service), store.state?.account.serviceHost ?? "Chaka")
                         detailRow(l10n.text(.autoSync), store.autoSyncIntervalLabel)
                         detailRow(l10n.text(.appVersionLabel), "v\(store.appVersion)")
@@ -112,16 +112,18 @@ struct AccountSettingsTab: View {
     }
 
     private func detailRow(_ label: String, _ value: String) -> some View {
-        LabeledContent {
-            Text(value)
-                .font(ChakaFont.meta.monospacedDigit())
-                .foregroundStyle(ChakaTheme.muted)
-                .textSelection(.enabled)
-        } label: {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(label)
                 .font(ChakaFont.meta)
                 .foregroundStyle(ChakaTheme.faint)
+            Spacer(minLength: 12)
+            Text(value)
+                .font(ChakaFont.meta.monospacedDigit())
+                .foregroundStyle(ChakaTheme.muted)
+                .multilineTextAlignment(.trailing)
+                .textSelection(.enabled)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func copyDiagnostics() {
