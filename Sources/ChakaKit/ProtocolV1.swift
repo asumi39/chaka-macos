@@ -27,6 +27,58 @@ public enum TailnetDriver: String, Codable, Sendable {
     case system
 }
 
+public enum UpdateStatus: String, Codable, Sendable {
+    case unconfigured
+    case upToDate = "up_to_date"
+    case updateAvailable = "update_available"
+    case updateRequired = "update_required"
+    case error
+}
+
+public struct UpdateInfo: Codable, Sendable, Equatable {
+    public let status: UpdateStatus
+    public let currentVersion: String
+    public let latestVersion: String?
+    public let minVersion: String?
+    public let downloadUrl: String?
+    public let notesUrl: String?
+    public let releaseNotes: String?
+    public let sha256: String?
+    public let feedUrl: String?
+    public let customFeedUrl: String?
+    public let source: String?
+    public let autoCheck: Bool
+    public let checkedAtUnix: Int64?
+    public let error: String?
+
+    public var actionURL: URL? {
+        for raw in [downloadUrl, notesUrl] {
+            if let s = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !s.isEmpty,
+               let url = URL(string: s),
+               let scheme = url.scheme?.lowercased(),
+               scheme == "https" || scheme == "http" {
+                return url
+            }
+        }
+        return nil
+    }
+
+    public var displayLatestVersion: String {
+        Self.normalizeVersionLabel(latestVersion ?? "")
+    }
+
+    public var displayMinVersion: String {
+        Self.normalizeVersionLabel(minVersion ?? "")
+    }
+
+    private static func normalizeVersionLabel(_ raw: String) -> String {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.isEmpty { return "" }
+        return s.hasPrefix("v") || s.hasPrefix("V") ? s : "v\(s)"
+    }
+}
+
 public struct EmptyParams: Encodable, Sendable {
     public init() {}
 }
@@ -193,6 +245,7 @@ public struct StateSnapshot: Codable, Sendable, Equatable {
     public let tailnets: [TailnetProfile]
     public let activeTailnetId: String?
     public let systemTailscaleAvailable: Bool
+    public let update: UpdateInfo?
     public let lastError: String?
     public let updatedAtUnix: Int64
 
@@ -226,6 +279,7 @@ public struct StateSnapshot: Codable, Sendable, Equatable {
             && tailnets == other.tailnets
             && activeTailnetId == other.activeTailnetId
             && systemTailscaleAvailable == other.systemTailscaleAvailable
+            && update == other.update
             && lastError == other.lastError
     }
 }
@@ -333,6 +387,35 @@ public struct AddEmbeddedTailnetParams: Encodable, Sendable {
 public struct TailnetIDParams: Encodable, Sendable {
     public let id: String
     public init(id: String) { self.id = id }
+}
+
+public struct CheckUpdateParams: Encodable, Sendable {
+    public let currentVersion: String?
+    public let platform: String?
+    public let defaultFeedUrl: String?
+    public let force: Bool
+
+    public init(
+        currentVersion: String? = nil,
+        platform: String? = nil,
+        defaultFeedUrl: String? = nil,
+        force: Bool = false
+    ) {
+        self.currentVersion = currentVersion
+        self.platform = platform
+        self.defaultFeedUrl = defaultFeedUrl
+        self.force = force
+    }
+}
+
+public struct SetUpdateConfigParams: Encodable, Sendable {
+    public let feedUrl: String?
+    public let autoCheck: Bool?
+
+    public init(feedUrl: String? = nil, autoCheck: Bool? = nil) {
+        self.feedUrl = feedUrl
+        self.autoCheck = autoCheck
+    }
 }
 
 public struct DiagResult: Codable, Sendable {

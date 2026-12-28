@@ -368,6 +368,8 @@ struct SettingsSheet: View {
     @State private var confirmSignOut = false
     @State private var confirmRemoveTUN = false
     @State private var showDetails = false
+    @State private var showUpdateSource = false
+    @State private var customFeedDraft = ""
     @State private var isCheckingDiag = false
 
     private var l10n: L10n { store.l10n }
@@ -501,7 +503,10 @@ struct SettingsSheet: View {
                             }
                         }
 
-                        // Group 2: Account & Service
+                        // Group 2: Software Update
+                        softwareUpdateCard
+
+                        // Group 3: Account & Service
                         ChakaCard(padding: 12, cornerRadius: ChakaTheme.radiusCard) {
                             VStack(spacing: 10) {
                                 HStack {
@@ -590,6 +595,9 @@ struct SettingsSheet: View {
         }
         .preferredColorScheme(.dark)
         .frame(width: isPopover ? 336 : 352, height: 432)
+        .onAppear {
+            customFeedDraft = store.updateInfo?.customFeedUrl ?? ""
+        }
         .onExitCommand { dismiss() }
         .confirmationDialog(
             l10n.format(.signOutConfirmTitle, store.state?.account.displayName ?? ""),
@@ -617,6 +625,180 @@ struct SettingsSheet: View {
             Button(l10n.text(.cancel), role: .cancel) {}
         } message: {
             Text(l10n.text(.removeTunConfirmBody))
+        }
+    }
+
+    private var softwareUpdateCard: some View {
+        let info = store.updateInfo
+        let autoCheckBinding = Binding<Bool>(
+            get: { info?.autoCheck ?? true },
+            set: { newVal in
+                Task { await store.saveUpdateConfig(feedURL: nil, autoCheck: newVal) }
+            }
+        )
+        let statusText: String = {
+            let ver = l10n.format(.versionLabel, store.appVersion)
+            guard let info else { return ver }
+            switch info.status {
+            case .upToDate:
+                return "\(ver) · \(l10n.text(.upToDate))"
+            case .updateAvailable:
+                return "\(ver) · \(l10n.format(.updateAvailableBadge, info.displayLatestVersion))"
+            case .updateRequired:
+                return "\(ver) · \(l10n.format(.updateRequiredBadge, info.displayMinVersion.isEmpty ? info.displayLatestVersion : info.displayMinVersion))"
+            case .error:
+                return info.error ?? l10n.text(.checkFailed)
+            case .unconfigured:
+                return "\(ver) · \(l10n.text(.updateNotConfigured))"
+            }
+        }()
+        let statusColor: Color = {
+            guard let info else { return ChakaTheme.faint }
+            switch info.status {
+            case .updateRequired, .error: return ChakaTheme.danger
+            case .updateAvailable: return ChakaTheme.glacier
+            case .upToDate: return ChakaTheme.positive
+            case .unconfigured: return ChakaTheme.faint
+            }
+        }()
+        let sourceLabel: String = {
+            switch info?.source {
+            case "custom": return l10n.text(.updateSourceCustom)
+            case "backend", "inline": return l10n.text(.updateSourceService)
+            case "default": return l10n.text(.updateSourceDefault)
+            default: return l10n.text(.updateSourceAuto)
+            }
+        }()
+
+        return ChakaCard(padding: 12, cornerRadius: ChakaTheme.radiusCard) {
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l10n.text(.softwareUpdate))
+                            .font(ChakaFont.metaStrong)
+                            .foregroundStyle(ChakaTheme.porcelain)
+                        Text(statusText)
+                            .font(ChakaFont.caption)
+                            .foregroundStyle(statusColor)
+                            .lineLimit(2)
+                    }
+                    Spacer()
+                    if let info, (info.status == .updateAvailable || info.status == .updateRequired), let url = info.actionURL {
+                        Button(l10n.text(.downloadUpdate)) {
+                            NSWorkspace.shared.open(url)
+                        }
+                        .buttonStyle(ChakaPrimaryButtonStyle(compact: true))
+                        .font(ChakaFont.captionStrong)
+                    }
+                    Button {
+                        Task { await store.checkForUpdates(force: true) }
+                    } label: {
+                        HStack(spacing: 4) {
+                            if store.isCheckingUpdate {
+                                ProgressView().controlSize(.mini).tint(ChakaTheme.muted)
+                            }
+                            Text(store.isCheckingUpdate ? l10n.text(.checking) : l10n.text(.checkForUpdates))
+                                .font(ChakaFont.meta)
+                        }
+                    }
+                    .buttonStyle(ChakaTextButtonStyle())
+                    .disabled(store.isCheckingUpdate)
+                }
+
+                ChakaDivider()
+
+                Toggle(l10n.text(.autoCheckUpdates), isOn: autoCheckBinding)
+                    .font(ChakaFont.meta)
+                    .foregroundStyle(ChakaTheme.porcelain)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .tint(ChakaTheme.cobalt)
+
+                Button {
+                    if reduceMotion {
+                        showUpdateSource.toggle()
+                    } else {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            showUpdateSource.toggle()
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.right")
+                            .font(ChakaFont.captionStrong)
+                            .foregroundStyle(ChakaTheme.faint)
+                            .rotationEffect(.degrees(showUpdateSource ? 90 : 0))
+                        Text(l10n.text(.updateSource))
+                            .font(ChakaFont.captionStrong)
+                            .foregroundStyle(ChakaTheme.faint)
+                        Spacer()
+                        Text(sourceLabel)
+                            .font(ChakaFont.caption)
+                            .foregroundStyle(ChakaTheme.muted)
+                    }
+                    .contentShape(Rectangle())
+                    .padding(.vertical, 2)
+                }
+                .buttonStyle(ChakaTextButtonStyle())
+
+                if showUpdateSource {
+                    VStack(alignment: .leading, spacing: 6) {
+                        TextField(
+                            "",
+                            text: $customFeedDraft,
+                            prompt: Text(l10n.text(.updateSourcePlaceholder)).foregroundStyle(ChakaTheme.faint)
+                        )
+                        .textFieldStyle(.plain)
+                        .font(ChakaFont.caption)
+                        .foregroundStyle(ChakaTheme.porcelain)
+                        .padding(.horizontal, 9)
+                        .frame(height: 26)
+                        .background(
+                            RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                                .fill(ChakaTheme.canvas)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                                .strokeBorder(ChakaTheme.hairline, lineWidth: 1)
+                        )
+
+                        HStack(spacing: 8) {
+                            Spacer()
+                            if !(info?.customFeedUrl ?? "").isEmpty || !customFeedDraft.isEmpty {
+                                Button(l10n.text(.clear)) {
+                                    customFeedDraft = ""
+                                    Task {
+                                        if await store.saveUpdateConfig(feedURL: "", autoCheck: nil) {
+                                            await store.checkForUpdates(force: true)
+                                        }
+                                    }
+                                }
+                                .buttonStyle(ChakaTextButtonStyle())
+                                .font(ChakaFont.captionStrong)
+                            }
+                            Button(l10n.text(.save)) {
+                                let trimmed = customFeedDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                                Task {
+                                    if await store.saveUpdateConfig(feedURL: trimmed, autoCheck: nil) {
+                                        await store.checkForUpdates(force: true)
+                                    }
+                                }
+                            }
+                            .buttonStyle(ChakaSecondaryButtonStyle(compact: true))
+                            .font(ChakaFont.captionStrong)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+
+                if let err = store.updateError, !err.isEmpty {
+                    Text(err)
+                        .font(ChakaFont.caption)
+                        .foregroundStyle(ChakaTheme.danger)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
         }
     }
 

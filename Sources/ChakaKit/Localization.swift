@@ -214,6 +214,30 @@ public struct L10n: Sendable {
         case removeTunConfirmTitle
         case removeTunConfirmBody
 
+        // Software update
+        case softwareUpdate
+        case updateAvailableTitle
+        case updateRequiredTitle
+        case updateRequiredBody
+        case downloadUpdate
+        case dismiss
+        case checkForUpdates
+        case checking
+        case upToDate
+        case updateAvailableBadge
+        case updateRequiredBadge
+        case updateNotConfigured
+        case autoCheckUpdates
+        case updateSource
+        case updateSourcePlaceholder
+        case updateSourceAuto
+        case updateSourceCustom
+        case updateSourceService
+        case updateSourceDefault
+        case save
+        case clear
+        case versionLabel
+
         // Regions & protocol subtitles
         case regionUSDirect
         case regionJPDirect
@@ -426,6 +450,29 @@ public struct L10n: Sendable {
         .removeTunConfirmTitle: "Remove all-app routing service?",
         .removeTunConfirmBody: "Chaka will switch back to System Proxy mode.",
 
+        .softwareUpdate: "Software update",
+        .updateAvailableTitle: "Update available (%@)",
+        .updateRequiredTitle: "Update required (%@+)",
+        .updateRequiredBody: "Please install the latest version to keep using Chaka.",
+        .downloadUpdate: "Download",
+        .dismiss: "Dismiss",
+        .checkForUpdates: "Check",
+        .checking: "Checking…",
+        .upToDate: "Up to date",
+        .updateAvailableBadge: "%@ available",
+        .updateRequiredBadge: "Requires %@+",
+        .updateNotConfigured: "No update source configured",
+        .autoCheckUpdates: "Check automatically",
+        .updateSource: "Update source",
+        .updateSourcePlaceholder: "https://…/update.json (optional)",
+        .updateSourceAuto: "Automatic",
+        .updateSourceCustom: "Custom",
+        .updateSourceService: "Service",
+        .updateSourceDefault: "Built-in",
+        .save: "Save",
+        .clear: "Clear",
+        .versionLabel: "Version %@",
+
         .regionUSDirect: "United States",
         .regionJPDirect: "Japan",
         .regionJPResidential: "Japan Residential",
@@ -584,6 +631,29 @@ public struct L10n: Sendable {
         .removeTunConfirmTitle: "移除全局应用接管服务？",
         .removeTunConfirmBody: "Chaka 将切回系统代理模式。",
 
+        .softwareUpdate: "软件更新",
+        .updateAvailableTitle: "发现新版本 (%@)",
+        .updateRequiredTitle: "需要更新 (%@ 及以上)",
+        .updateRequiredBody: "请更新至最新版本以继续使用 Chaka。",
+        .downloadUpdate: "下载更新",
+        .dismiss: "忽略",
+        .checkForUpdates: "检查",
+        .checking: "检查中…",
+        .upToDate: "已是最新",
+        .updateAvailableBadge: "可更新至 %@",
+        .updateRequiredBadge: "最低要求 %@",
+        .updateNotConfigured: "未配置更新源",
+        .autoCheckUpdates: "自动检查更新",
+        .updateSource: "更新源",
+        .updateSourcePlaceholder: "https://…/update.json（可选）",
+        .updateSourceAuto: "自动",
+        .updateSourceCustom: "自定义",
+        .updateSourceService: "服务端下发",
+        .updateSourceDefault: "内置",
+        .save: "保存",
+        .clear: "清除",
+        .versionLabel: "版本 %@",
+
         .regionUSDirect: "美国",
         .regionJPDirect: "日本",
         .regionJPResidential: "日本家宽",
@@ -741,6 +811,29 @@ public struct L10n: Sendable {
         .signOutConfirmBody: "重新登入需要你的專屬存取憑證。",
         .removeTunConfirmTitle: "移除全域應用接管服務？",
         .removeTunConfirmBody: "Chaka 將切回系統代理模式。",
+
+        .softwareUpdate: "軟體更新",
+        .updateAvailableTitle: "發現新版本 (%@)",
+        .updateRequiredTitle: "需要更新 (%@ 以上)",
+        .updateRequiredBody: "請更新至最新版本以繼續使用 Chaka。",
+        .downloadUpdate: "下載更新",
+        .dismiss: "忽略",
+        .checkForUpdates: "檢查",
+        .checking: "檢查中…",
+        .upToDate: "已是最新",
+        .updateAvailableBadge: "可更新至 %@",
+        .updateRequiredBadge: "最低要求 %@",
+        .updateNotConfigured: "未設定更新來源",
+        .autoCheckUpdates: "自動檢查更新",
+        .updateSource: "更新來源",
+        .updateSourcePlaceholder: "https://…/update.json（選填）",
+        .updateSourceAuto: "自動",
+        .updateSourceCustom: "自訂",
+        .updateSourceService: "服務端提供",
+        .updateSourceDefault: "內建",
+        .save: "儲存",
+        .clear: "清除",
+        .versionLabel: "版本 %@",
 
         .regionUSDirect: "美國",
         .regionJPDirect: "日本",

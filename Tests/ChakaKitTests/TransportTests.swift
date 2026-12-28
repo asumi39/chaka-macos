@@ -73,6 +73,40 @@ final class TransportTests: XCTestCase {
         XCTAssertEqual(snap.account.quota.totalLabel, "200.0 GB")
     }
 
+    func testStateSnapshotDecodesUpdateInfoRequiredAndAvailable() throws {
+        let json = """
+        {
+          "connected": false,
+          "trayState": "off",
+          "mode": "rule",
+          "tunnelMode": "system_proxy",
+          "selectedNode": "",
+          "account": {
+            "bound": true,
+            "quota": { "uploadBytes": 0, "downloadBytes": 0, "totalBytes": 0, "expireUnix": 0 }
+          },
+          "groups": [],
+          "tailnets": [],
+          "systemTailscaleAvailable": false,
+          "update": {
+            "status": "update_required",
+            "currentVersion": "0.2.0",
+            "latestVersion": "0.3.1",
+            "minVersion": "0.3.0",
+            "downloadUrl": "https://example.com/Chaka-0.3.1.dmg",
+            "source": "backend",
+            "autoCheck": true
+          },
+          "updatedAtUnix": 1798383005
+        }
+        """
+        let snap = try JSONDecoder().decode(StateSnapshot.self, from: Data(json.utf8))
+        XCTAssertEqual(snap.update?.status, .updateRequired)
+        XCTAssertEqual(snap.update?.displayMinVersion, "v0.3.0")
+        XCTAssertEqual(snap.update?.displayLatestVersion, "v0.3.1")
+        XCTAssertEqual(snap.update?.actionURL?.absoluteString, "https://example.com/Chaka-0.3.1.dmg")
+    }
+
     func testLiveDaemonSocketRoundTripWhenConfigured() async throws {
         guard let sock = ProcessInfo.processInfo.environment["CHAKA_E2E_SOCKET"], !sock.isEmpty else {
             throw XCTSkip("Set CHAKA_E2E_SOCKET to run cross-language Go <-> Swift IPC test")

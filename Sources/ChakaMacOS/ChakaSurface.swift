@@ -159,6 +159,11 @@ struct ChakaSurface: View {
                         Task { await store.toggleConnection() }
                     }
 
+                    if let update = store.visibleUpdateBanner {
+                        updateBanner(update)
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                    }
+
                     if let err = store.visibleError {
                         errorStrip(err)
                             .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
@@ -177,6 +182,7 @@ struct ChakaSurface: View {
                 .padding(.top, isPopover ? 4 : 6)
                 .padding(.bottom, 8)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: store.visibleError != nil)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: store.visibleUpdateBanner != nil)
             }
             .scrollIndicators(.automatic)
 
@@ -188,6 +194,63 @@ struct ChakaSurface: View {
                     ChakaDivider()
                 }
         }
+    }
+
+    private func updateBanner(_ info: UpdateInfo) -> some View {
+        let required = info.status == .updateRequired
+        let accent = required ? ChakaTheme.danger : ChakaTheme.cobalt
+        let title = required
+            ? l10n.format(.updateRequiredTitle, info.displayMinVersion.isEmpty ? info.displayLatestVersion : info.displayMinVersion)
+            : l10n.format(.updateAvailableTitle, info.displayLatestVersion)
+
+        return HStack(spacing: 8) {
+            Image(systemName: required ? "exclamationmark.triangle.fill" : "arrow.down.circle.fill")
+                .font(ChakaFont.captionStrong)
+                .foregroundStyle(accent)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(ChakaFont.captionStrong)
+                    .foregroundStyle(ChakaTheme.porcelain)
+                    .lineLimit(1)
+                if required {
+                    Text(l10n.text(.updateRequiredBody))
+                        .font(ChakaFont.caption)
+                        .foregroundStyle(ChakaTheme.muted)
+                        .lineLimit(2)
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            if let url = info.actionURL {
+                Button(l10n.text(.downloadUpdate)) {
+                    NSWorkspace.shared.open(url)
+                }
+                .buttonStyle(ChakaPrimaryButtonStyle(compact: true))
+                .font(ChakaFont.captionStrong)
+            }
+
+            if !required {
+                Button(l10n.text(.dismiss), systemImage: "xmark") {
+                    store.dismissOptionalUpdate()
+                }
+                .labelStyle(.iconOnly)
+                .font(ChakaFont.captionStrong)
+                .buttonStyle(ChakaIconButtonStyle(size: 20))
+                .help(l10n.text(.dismiss))
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: ChakaTheme.radiusCard)
+                .fill(ChakaTheme.surface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: ChakaTheme.radiusCard)
+                .strokeBorder(accent.opacity(0.45), lineWidth: 1)
+        )
     }
 
     // MARK: - Integrated Top Bar

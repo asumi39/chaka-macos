@@ -15,6 +15,7 @@ public enum BootstrapPhase: Equatable, Sendable {
 @Observable
 public final class AppStore {
     private static let languageDefaultsKey = "chaka.language"
+    private static let dismissedUpdateDefaultsKey = "chaka.dismissedUpdateVersion"
 
     public var bootstrapPhase: BootstrapPhase = .loading
     public var state: StateSnapshot?
@@ -23,6 +24,13 @@ public final class AppStore {
     public var isBootstrapping = false
     public var isBusy = false
     public var isTestingDelays = false
+    public var isCheckingUpdate = false
+    public var updateError: String?
+    public var dismissedUpdateVersion: String? {
+        didSet {
+            UserDefaults.standard.set(dismissedUpdateVersion, forKey: Self.dismissedUpdateDefaultsKey)
+        }
+    }
     public var errorMessage: String?
     public var lastDiag: DiagResult?
     public var settingsTrigger: Int = 0
@@ -49,8 +57,51 @@ public final class AppStore {
     ) {
         let saved = UserDefaults.standard.string(forKey: Self.languageDefaultsKey)
         self.language = saved.flatMap(AppLanguage.init(rawValue:)) ?? .system
+        self.dismissedUpdateVersion = UserDefaults.standard.string(forKey: Self.dismissedUpdateDefaultsKey)
         self.transport = transport
         self.daemonManager = daemonManager
+    }
+
+    public var appVersion: String {
+        if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, !v.isEmpty {
+            return v
+        }
+        return "0.2.0"
+    }
+
+    public var bundleDefaultUpdateFeedURL: String? {
+        guard let raw = Bundle.main.infoDictionary?["ChakaUpdateFeedURL"] as? String else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    public var updateInfo: UpdateInfo? {
+        state?.update
+    }
+
+    public var visibleUpdateBanner: UpdateInfo? {
+        guard let info = state?.update else { return nil }
+        switch info.status {
+        case .updateRequired:
+            return info
+        case .updateAvailable:
+            if let latest = info.latestVersion, latest == dismissedUpdateVersion {
+                return nil
+            }
+            return info
+        default:
+            return nil
+        }
+    }
+
+    private var currentPlatformTag: String {
+        #if arch(arm64)
+        return "darwin-arm64"
+        #elseif arch(x86_64)
+        return "darwin-amd64"
+        #else
+        return "darwin"
+        #endif
     }
 
     public var locale: ResolvedLocale { language.resolve() }
@@ -133,6 +184,11 @@ public final class AppStore {
             self.bootstrapPhase = .ready
             startPolling()
             startNetworkObservers()
+            if state?.update?.autoCheck ?? true {
+                Task { @MainActor [weak self] in
+                    await self?.checkForUpdates(force: false)
+                }
+            }
         } catch {
             self.errorMessage = error.localizedDescription
             if self.state == nil {
@@ -441,6 +497,57 @@ public final class AppStore {
     public func runDiag() async {
         await runAction {
             self.lastDiag = try await self.transport.runDiag()
+        }
+    }
+
+    public func checkForUpdates(force: Bool = true) async {
+        guard !isCheckingUpdate else { return }
+        isCheckingUpdate = true
+        updateError = nil
+        defer { isCheckingUpdate = false }
+        do {
+            let params = CheckUpdateParams(
+                currentVersion: appVersion,
+                platform: currentPlatformTag,
+                defaultFeedUrl: bundleDefaultUpdateFeedURL,
+                force: force
+            )
+            _ = try await transport.checkUpdate(params)
+            if let snap = try? await transport.fetchState() {
+                self.state = snap
+            }
+        } catch let err as RPCError where err.code == "method_not_found" {
+            // Gracefully ignore when connected to an older running daemon.
+        } catch {
+            if force {
+                updateError = error.localizedDescription
+            }
+        }
+    }
+
+    @discardableResult
+    public func saveUpdateConfig(feedURL: String?, autoCheck: Bool?) async -> Bool {
+        updateError = nil
+        do {
+            _ = try await transport.setUpdateConfig(SetUpdateConfigParams(feedUrl: feedURL, autoCheck: autoCheck))
+            if let snap = try? await transport.fetchState() {
+                self.state = snap
+            }
+            if feedURL != nil {
+                dismissedUpdateVersion = nil
+            }
+            return true
+        } catch let err as RPCError where err.code == "method_not_found" {
+            return false
+        } catch {
+            updateError = error.localizedDescription
+            return false
+        }
+    }
+
+    public func dismissOptionalUpdate() {
+        if let info = state?.update, info.status == .updateAvailable, let latest = info.latestVersion {
+            dismissedUpdateVersion = latest
         }
     }
 

@@ -39,5 +39,32 @@ hdiutil create \
 echo "==> Generating SHA256SUMS.txt..."
 (cd "$DIST_DIR" && shasum -a 256 "$DMG_NAME" "$ZIP_NAME" > SHA256SUMS.txt)
 
+echo "==> Generating chaka-update.json template..."
+DMG_SHA256="$(shasum -a 256 "$DMG_PATH" | awk '{print $1}')"
+RELEASE_BASE_URL="${CHAKA_RELEASE_BASE_URL:-}"
+RELEASE_BASE_URL="${RELEASE_BASE_URL%/}"
+DMG_DOWNLOAD_URL=""
+NOTES_URL=""
+if [[ -n "$RELEASE_BASE_URL" ]]; then
+  DMG_DOWNLOAD_URL="${RELEASE_BASE_URL}/${DMG_NAME}"
+  NOTES_URL="${RELEASE_BASE_URL}"
+fi
+PUBLISHED_AT="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+cat > "$DIST_DIR/chaka-update.json" <<JSON
+{
+  "schema_version": 1,
+  "latest_version": "${VERSION}",
+  "min_version": "",
+  "published_at": "${PUBLISHED_AT}",
+  "notes_url": "${NOTES_URL}",
+  "platforms": {
+    "darwin-${ARCH}": {
+      "download_url": "${DMG_DOWNLOAD_URL}",
+      "sha256": "${DMG_SHA256}"
+    }
+  }
+}
+JSON
+
 echo "==> Packaged release artifacts in $DIST_DIR:"
-ls -lh "$DMG_PATH" "$ZIP_PATH" "$DIST_DIR/SHA256SUMS.txt"
+ls -lh "$DMG_PATH" "$ZIP_PATH" "$DIST_DIR/SHA256SUMS.txt" "$DIST_DIR/chaka-update.json"

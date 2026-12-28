@@ -88,6 +88,14 @@ public extension CoreTransport {
     func runDiag() async throws -> DiagResult {
         try await call(method: "diag.run", params: EmptyParams?.none)
     }
+
+    func checkUpdate(_ params: CheckUpdateParams) async throws -> UpdateInfo {
+        try await call(method: "update.check", params: params)
+    }
+
+    func setUpdateConfig(_ params: SetUpdateConfigParams) async throws -> UpdateInfo {
+        try await call(method: "update.setConfig", params: params)
+    }
 }
 
 /// Phase 1 POSIX Unix domain socket JSON-RPC v1 transport talking to `chaka-daemon`.
