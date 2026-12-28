@@ -74,6 +74,17 @@ struct ChakaApp: App {
         .windowResizability(.contentSize)
         .defaultSize(width: 400, height: 380)
 
+        Window(l10n.text(.announcementDefaultTitle), id: "announcement") {
+            AnnouncementWindowView(store: store)
+                .frame(
+                    width: store.activeAnnouncement?.resolvedWidth ?? store.state?.announcement?.resolvedWidth ?? 460,
+                    height: store.activeAnnouncement?.resolvedHeight ?? store.state?.announcement?.resolvedHeight ?? 540
+                )
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+        .defaultSize(width: 460, height: 540)
+
         // Menu bar popover sharing ChakaSurface with zero embedded sheets.
         MenuBarExtra {
             PopoverHost(store: store, appDelegate: appDelegate)

@@ -36,10 +36,20 @@ struct PopoverHost: View {
             }
             appDelegate.onTerminate = { store.shutdown() }
             appDelegate.isSilentLaunchEnabled = { store.silentLaunch }
+            presentPendingAnnouncementIfNeeded()
+        }
+        .onChange(of: store.pendingAnnouncement) { _, _ in
+            presentPendingAnnouncementIfNeeded()
         }
         .task {
             store.syncLaunchAtLoginIfNeeded()
             await store.start()
         }
+    }
+
+    private func presentPendingAnnouncementIfNeeded() {
+        guard store.claimPendingAnnouncement() != nil else { return }
+        openWindow(id: "announcement")
+        appDelegate.activateApp()
     }
 }

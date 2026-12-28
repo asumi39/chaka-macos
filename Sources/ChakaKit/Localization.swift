@@ -250,6 +250,11 @@ public struct L10n: Sendable {
         case clearInput
         case appearanceSection
         case startupSection
+        case announcementDefaultTitle
+        case gotIt
+        case openInBrowser
+        case reloadPage
+        case failedToLoadPage
 
         // Regions & protocol subtitles
         case regionUSDirect
@@ -498,6 +503,11 @@ public struct L10n: Sendable {
         .clearInput: "Clear",
         .appearanceSection: "Appearance",
         .startupSection: "Startup",
+        .announcementDefaultTitle: "Notice",
+        .gotIt: "Got it",
+        .openInBrowser: "Open in Browser",
+        .reloadPage: "Reload",
+        .failedToLoadPage: "Unable to load page",
 
         .regionUSDirect: "United States",
         .regionJPDirect: "Japan",
@@ -692,6 +702,11 @@ public struct L10n: Sendable {
         .clearInput: "清空",
         .appearanceSection: "外观",
         .startupSection: "启动",
+        .announcementDefaultTitle: "公告",
+        .gotIt: "知道了",
+        .openInBrowser: "在浏览器中打开",
+        .reloadPage: "重新加载",
+        .failedToLoadPage: "页面加载失败",
 
         .regionUSDirect: "美国",
         .regionJPDirect: "日本",
@@ -886,6 +901,11 @@ public struct L10n: Sendable {
         .clearInput: "清除",
         .appearanceSection: "外觀",
         .startupSection: "啟動",
+        .announcementDefaultTitle: "公告",
+        .gotIt: "知道了",
+        .openInBrowser: "在瀏覽器中開啟",
+        .reloadPage: "重新載入",
+        .failedToLoadPage: "頁面載入失敗",
 
         .regionUSDirect: "美國",
         .regionJPDirect: "日本",

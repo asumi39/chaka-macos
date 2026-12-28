@@ -16,6 +16,7 @@ public enum BootstrapPhase: Equatable, Sendable {
 public final class AppStore {
     private static let languageDefaultsKey = "chaka.language"
     private static let dismissedUpdateDefaultsKey = "chaka.dismissedUpdateVersion"
+    private static let dismissedAnnouncementsDefaultsKey = "chaka.dismissedAnnouncements"
 
     public var bootstrapPhase: BootstrapPhase = .loading
     public var state: StateSnapshot?
@@ -26,6 +27,9 @@ public final class AppStore {
     public var isTestingDelays = false
     public var isCheckingUpdate = false
     public var updateError: String?
+    public var activeAnnouncement: AnnouncementInfo?
+    private var sessionDismissedAnnouncementIDs: Set<String> = []
+    private var dismissedAnnouncementIDs: Set<String> = []
     public var dismissedUpdateVersion: String? {
         didSet {
             UserDefaults.standard.set(dismissedUpdateVersion, forKey: Self.dismissedUpdateDefaultsKey)
@@ -72,8 +76,43 @@ public final class AppStore {
         self.launchAtLogin = LaunchPreferences.isLaunchAtLoginEnabled()
         self.silentLaunch = LaunchPreferences.isSilentLaunchEnabled()
         self.dismissedUpdateVersion = UserDefaults.standard.string(forKey: Self.dismissedUpdateDefaultsKey)
+        let savedAnnouncements = UserDefaults.standard.stringArray(forKey: Self.dismissedAnnouncementsDefaultsKey) ?? []
+        self.dismissedAnnouncementIDs = Set(savedAnnouncements)
         self.transport = transport
         self.daemonManager = daemonManager
+    }
+
+    public var pendingAnnouncement: AnnouncementInfo? {
+        guard let ann = state?.announcement,
+              ann.validURL != nil,
+              !ann.isExpired,
+              !sessionDismissedAnnouncementIDs.contains(ann.id) else {
+            return nil
+        }
+        if ann.once && dismissedAnnouncementIDs.contains(ann.id) {
+            return nil
+        }
+        return ann
+    }
+
+    public func claimPendingAnnouncement() -> AnnouncementInfo? {
+        guard let pending = pendingAnnouncement else { return nil }
+        if activeAnnouncement?.id == pending.id {
+            return nil
+        }
+        activeAnnouncement = pending
+        return pending
+    }
+
+    public func dismissAnnouncement(_ ann: AnnouncementInfo, persistDefaults: UserDefaults = .standard) {
+        sessionDismissedAnnouncementIDs.insert(ann.id)
+        if ann.once {
+            dismissedAnnouncementIDs.insert(ann.id)
+            persistDefaults.set(Array(dismissedAnnouncementIDs).sorted(), forKey: Self.dismissedAnnouncementsDefaultsKey)
+        }
+        if activeAnnouncement?.id == ann.id {
+            activeAnnouncement = nil
+        }
     }
 
     public func setLaunchAtLogin(_ enabled: Bool) {

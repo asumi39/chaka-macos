@@ -107,6 +107,42 @@ final class TransportTests: XCTestCase {
         XCTAssertEqual(snap.update?.actionURL?.absoluteString, "https://example.com/Chaka-0.3.1.dmg")
     }
 
+    func testStateSnapshotDecodesAnnouncementAndClamping() throws {
+        let json = """
+        {
+          "connected": false,
+          "trayState": "off",
+          "mode": "rule",
+          "tunnelMode": "system_proxy",
+          "selectedNode": "",
+          "account": {
+            "bound": true,
+            "quota": { "uploadBytes": 0, "downloadBytes": 0, "totalBytes": 0, "expireUnix": 0 }
+          },
+          "groups": [],
+          "tailnets": [],
+          "systemTailscaleAvailable": false,
+          "announcement": {
+            "id": "ann-test-1",
+            "title": "Notice",
+            "url": "https://notice.example.com/h5",
+            "dismissible": true,
+            "once": true,
+            "width": 999,
+            "height": 200
+          },
+          "updatedAtUnix": 1798383005
+        }
+        """
+        let snap = try JSONDecoder().decode(StateSnapshot.self, from: Data(json.utf8))
+        let ann = try XCTUnwrap(snap.announcement)
+        XCTAssertEqual(ann.id, "ann-test-1")
+        XCTAssertEqual(ann.validURL?.absoluteString, "https://notice.example.com/h5")
+        XCTAssertEqual(ann.resolvedWidth, 720)
+        XCTAssertEqual(ann.resolvedHeight, 340)
+        XCTAssertFalse(ann.isExpired)
+    }
+
     func testLiveDaemonSocketRoundTripWhenConfigured() async throws {
         guard let sock = ProcessInfo.processInfo.environment["CHAKA_E2E_SOCKET"], !sock.isEmpty else {
             throw XCTSkip("Set CHAKA_E2E_SOCKET to run cross-language Go <-> Swift IPC test")

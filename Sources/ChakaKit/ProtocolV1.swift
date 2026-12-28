@@ -247,6 +247,55 @@ public struct TailnetProfile: Codable, Identifiable, Sendable, Equatable {
     public let error: String?
 }
 
+public struct AnnouncementInfo: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let title: String?
+    public let url: String
+    public let dismissible: Bool
+    public let once: Bool
+    public let width: Int?
+    public let height: Int?
+    public let expiresAt: String?
+
+    public var validURL: URL? {
+        let s = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty, let u = URL(string: s), let scheme = u.scheme?.lowercased(), u.host?.isEmpty == false else {
+            return nil
+        }
+        if scheme == "https" {
+            return u
+        }
+        return nil
+    }
+
+    public var resolvedWidth: CGFloat {
+        let raw = width ?? 460
+        return CGFloat(min(720, max(360, raw)))
+    }
+
+    public var resolvedHeight: CGFloat {
+        let raw = height ?? 540
+        return CGFloat(min(760, max(340, raw)))
+    }
+
+    public var isExpired: Bool {
+        guard let raw = expiresAt?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return false
+        }
+        if let d = ISO8601DateFormatter().date(from: raw) {
+            return d < Date()
+        }
+        let dayFmt = DateFormatter()
+        dayFmt.locale = Locale(identifier: "en_US_POSIX")
+        dayFmt.timeZone = TimeZone(secondsFromGMT: 0)
+        dayFmt.dateFormat = "yyyy-MM-dd"
+        if let d = dayFmt.date(from: raw) {
+            return d.addingTimeInterval(23 * 3600 + 59 * 60 + 59) < Date()
+        }
+        return false
+    }
+}
+
 public struct StateSnapshot: Codable, Sendable, Equatable {
     public let connected: Bool
     public let trayState: TrayState
@@ -260,6 +309,7 @@ public struct StateSnapshot: Codable, Sendable, Equatable {
     public let activeTailnetId: String?
     public let systemTailscaleAvailable: Bool
     public let update: UpdateInfo?
+    public let announcement: AnnouncementInfo?
     public let lastError: String?
     public let updatedAtUnix: Int64
 
@@ -294,6 +344,7 @@ public struct StateSnapshot: Codable, Sendable, Equatable {
             && activeTailnetId == other.activeTailnetId
             && systemTailscaleAvailable == other.systemTailscaleAvailable
             && update == other.update
+            && announcement == other.announcement
             && lastError == other.lastError
     }
 }

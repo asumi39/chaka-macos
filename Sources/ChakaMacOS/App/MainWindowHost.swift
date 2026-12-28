@@ -26,16 +26,31 @@ struct MainWindowHost: View {
             wireDelegate()
             if !appDelegate.shouldStartSilently {
                 appDelegate.activateApp()
+                presentPendingAnnouncementIfNeeded()
+            }
+        }
+        .onChange(of: store.pendingAnnouncement) { _, _ in
+            if !appDelegate.shouldStartSilently {
+                presentPendingAnnouncementIfNeeded()
             }
         }
         .task {
             wireDelegate()
             store.syncLaunchAtLoginIfNeeded()
             await store.start()
+            if !appDelegate.shouldStartSilently {
+                presentPendingAnnouncementIfNeeded()
+            }
         }
         .onOpenURL { url in
             Task { await store.handleOpenURL(url) }
         }
+    }
+
+    private func presentPendingAnnouncementIfNeeded() {
+        guard store.claimPendingAnnouncement() != nil else { return }
+        openWindow(id: "announcement")
+        appDelegate.activateApp()
     }
 
     private func wireDelegate() {
