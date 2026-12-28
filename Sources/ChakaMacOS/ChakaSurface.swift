@@ -517,7 +517,7 @@ struct ChakaSurface: View {
                                 ForEach(group.nodes) { node in
                                     nodeRow(node, rawGroupLabel: group.label, displayGroupLabel: displayGroupLabel)
                                     if node.id != group.nodes.last?.id {
-                                        ChakaDivider(leadingInset: 38, subtle: true)
+                                        ChakaDivider(leadingInset: 36, subtle: true)
                                     }
                                 }
                             }
@@ -554,27 +554,20 @@ struct ChakaSurface: View {
             return rawGroupLabel.localizedCaseInsensitiveContains(raw)
                 || (!loc.isEmpty && displayGroupLabel.localizedCaseInsensitiveContains(loc))
         }()
-        let isoCode = node.isoRegionCode
-
         return Button {
             Task { await store.selectNode(node.name) }
         } label: {
             HStack(spacing: 8) {
-                if !isoCode.isEmpty {
-                    Text(isoCode)
-                        .font(ChakaFont.monoBadge)
-                        .foregroundStyle(selected ? ChakaTheme.porcelain : ChakaTheme.faint)
-                        .frame(width: 24, height: 17)
-                        .background(
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(selected ? ChakaTheme.cobalt.opacity(0.22) : ChakaTheme.wellRecessed)
-                        )
+                if !node.flag.isEmpty {
+                    Text(node.flag)
+                        .font(.system(size: 14))
+                        .frame(width: 18)
                         .accessibilityHidden(true)
                 } else {
                     Image(systemName: "globe")
-                        .font(ChakaFont.caption)
+                        .font(ChakaFont.meta)
                         .foregroundStyle(ChakaTheme.faint)
-                        .frame(width: 24, height: 17)
+                        .frame(width: 18)
                         .accessibilityHidden(true)
                 }
 
