@@ -97,7 +97,6 @@ struct AnnouncementWindowView: View {
                         }
                         .buttonStyle(ChakaPrimaryButtonStyle(compact: true))
                         .keyboardShortcut(.defaultAction)
-                        .keyboardShortcut(.cancelAction)
                     }
                     .padding(.horizontal, ChakaTheme.pageMargin)
                     .frame(height: 46)
@@ -106,6 +105,9 @@ struct AnnouncementWindowView: View {
             .ignoresSafeArea(.container, edges: .top)
         }
         .preferredColorScheme(.dark)
+        .onAppear {
+            NSApp.activate(ignoringOtherApps: true)
+        }
         .onDisappear {
             if let ann = announcement {
                 store.dismissAnnouncement(ann)

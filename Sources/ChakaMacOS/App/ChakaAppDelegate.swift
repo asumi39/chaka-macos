@@ -10,30 +10,36 @@ final class ChakaAppDelegate: NSObject, NSApplicationDelegate {
     var isSilentLaunchEnabled: (() -> Bool)?
 
     let shouldStartSilently: Bool
+    private(set) var isAwaitingInitialSilentSuppression: Bool
     private var suppressedInitialWindow = false
     private var windowCloseObserver: NSObjectProtocol?
 
     override init() {
-        self.shouldStartSilently = LaunchPreferences.shouldStartSilently(
+        let silent = LaunchPreferences.shouldStartSilently(
             arguments: CommandLine.arguments,
             silentLaunchEnabled: LaunchPreferences.isSilentLaunchEnabled(),
             hasBoundAccountOnDisk: LaunchPreferences.hasPersistedAccount()
         )
+        self.shouldStartSilently = silent
+        self.isAwaitingInitialSilentSuppression = silent
         super.init()
     }
 
     func consumeInitialSilentSuppression() -> Bool {
         guard shouldStartSilently && !suppressedInitialWindow else { return false }
         suppressedInitialWindow = true
+        isAwaitingInitialSilentSuppression = false
         return true
     }
 
     func activateApp() {
+        isAwaitingInitialSilentSuppression = false
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
     }
 
     func showMainWindow() {
+        isAwaitingInitialSilentSuppression = false
         NSApp.setActivationPolicy(.regular)
         onReopen?()
         NSApp.activate(ignoringOtherApps: true)

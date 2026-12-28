@@ -24,13 +24,13 @@ struct MainWindowHost: View {
         .background(WindowLifecycleAccessor(appDelegate: appDelegate))
         .onAppear {
             wireDelegate()
-            if !appDelegate.shouldStartSilently {
+            if !appDelegate.isAwaitingInitialSilentSuppression {
                 appDelegate.activateApp()
                 presentPendingAnnouncementIfNeeded()
             }
         }
         .onChange(of: store.pendingAnnouncement) { _, _ in
-            if !appDelegate.shouldStartSilently {
+            if !appDelegate.isAwaitingInitialSilentSuppression {
                 presentPendingAnnouncementIfNeeded()
             }
         }
@@ -38,7 +38,7 @@ struct MainWindowHost: View {
             wireDelegate()
             store.syncLaunchAtLoginIfNeeded()
             await store.start()
-            if !appDelegate.shouldStartSilently {
+            if !appDelegate.isAwaitingInitialSilentSuppression {
                 presentPendingAnnouncementIfNeeded()
             }
         }
@@ -49,8 +49,11 @@ struct MainWindowHost: View {
 
     private func presentPendingAnnouncementIfNeeded() {
         guard store.claimPendingAnnouncement() != nil else { return }
-        openWindow(id: "announcement")
         appDelegate.activateApp()
+        openWindow(id: "announcement")
+        DispatchQueue.main.async {
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 
     private func wireDelegate() {

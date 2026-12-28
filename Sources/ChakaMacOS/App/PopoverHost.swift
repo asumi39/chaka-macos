@@ -44,12 +44,16 @@ struct PopoverHost: View {
         .task {
             store.syncLaunchAtLoginIfNeeded()
             await store.start()
+            presentPendingAnnouncementIfNeeded()
         }
     }
 
     private func presentPendingAnnouncementIfNeeded() {
         guard store.claimPendingAnnouncement() != nil else { return }
-        openWindow(id: "announcement")
         appDelegate.activateApp()
+        openWindow(id: "announcement")
+        DispatchQueue.main.async {
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 }
