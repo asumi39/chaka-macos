@@ -184,6 +184,7 @@ public final class DaemonManager: @unchecked Sendable {
         PLIST
         chown root:wheel "\(plist)"
         chmod 644 "\(plist)"
+        chown -R "\(uid)" "\(dataDir)" 2>/dev/null || true
         launchctl bootout "system/\(label)" 2>/dev/null || true
         sleep 0.4
         launchctl bootstrap system "\(plist)"
@@ -205,6 +206,8 @@ public final class DaemonManager: @unchecked Sendable {
 
     /// Removes the root LaunchDaemon helper and reconnects to the unprivileged user daemon.
     public func uninstallPrivilegedService(transport: DaemonSocketTransport) async throws {
+        let uid = Darwin.getuid()
+        let dataDir = DaemonPaths.dataDir
         let label = DaemonPaths.launchDaemonLabel
         let plist = DaemonPaths.launchDaemonPlist
         let privBin = DaemonPaths.privilegedBinaryPath
@@ -214,6 +217,7 @@ public final class DaemonManager: @unchecked Sendable {
         launchctl bootout "system/\(label)" 2>/dev/null || true
         sleep 0.4
         rm -f "\(plist)" "\(privBin)" "\(privSock)"
+        chown -R "\(uid)" "\(dataDir)" 2>/dev/null || true
         """
         try await runPrivilegedScript(script)
         _ = try await ensureRunning(transport: transport, stub: false)
