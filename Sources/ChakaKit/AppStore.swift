@@ -76,6 +76,7 @@ public final class AppStore {
     private var lastPhysicalPathFingerprint: String?
     private var lastReconcileAt: Date?
     private var reconcileTask: Task<Void, Never>?
+    private var didShutdown = false
 
     public init(
         transport: any CoreTransport = DaemonSocketTransport(),
@@ -321,12 +322,15 @@ public final class AppStore {
     }
 
     public func shutdown() {
+        guard !didShutdown else { return }
+        didShutdown = true
         pollTask?.cancel()
         pollTask = nil
         reconcileTask?.cancel()
         reconcileTask = nil
         stopNetworkObservers()
-        daemonManager.stopIfOwned()
+        let sockPath = (transport as? DaemonSocketTransport)?.socketPath ?? DaemonPaths.socketPath
+        daemonManager.shutdownDaemonSync(socketPath: sockPath)
     }
 
     private func startPolling() {

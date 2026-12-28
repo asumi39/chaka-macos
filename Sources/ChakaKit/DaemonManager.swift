@@ -318,6 +318,27 @@ public final class DaemonManager: @unchecked Sendable {
         }
     }
 
+    /// Synchronously asks `chaka-daemon` (owned or reused) to disconnect and exit,
+    /// ensuring TUN, system proxy, and DNS caches are cleaned up before the app quits.
+    public func shutdownDaemonSync(socketPath: String = DaemonPaths.socketPath) {
+        DaemonSocketTransport.sendShutdownSync(socketPath: socketPath, timeoutSeconds: 4)
+        let proc = lock.withLock { () -> Process? in
+            let p = self.process
+            self.process = nil
+            return p
+        }
+        guard let proc, proc.isRunning else { return }
+        for _ in 0..<6 {
+            if !proc.isRunning { return }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        proc.terminate()
+        for _ in 0..<10 {
+            if !proc.isRunning { return }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+    }
+
     /// Gracefully terminates the daemon only if it was launched as a child of this app.
     public func stopIfOwned() {
         let proc = lock.withLock { () -> Process? in

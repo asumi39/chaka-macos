@@ -123,6 +123,15 @@ public final class DaemonSocketTransport: CoreTransport, @unchecked Sendable {
         self.timeoutSeconds = timeoutSeconds
     }
 
+    /// Synchronously requests `core.shutdown` over the Unix socket so quitting
+    /// Chaka waits for TUN, system proxy, and DNS cleanup even for a reused daemon.
+    public static func sendShutdownSync(socketPath: String, timeoutSeconds: Int = 4) {
+        guard let payload = try? JSONEncoder().encode(RPCRequest(id: "shutdown", method: "core.shutdown", params: EmptyParams?.none)) else {
+            return
+        }
+        _ = try? performRoundTrip(socketPath: socketPath, payload: payload, timeoutSeconds: timeoutSeconds)
+    }
+
     public func call<P: Encodable & Sendable, R: Decodable & Sendable>(
         method: String,
         params: P?
