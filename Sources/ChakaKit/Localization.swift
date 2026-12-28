@@ -391,12 +391,12 @@ public struct L10n: Sendable {
         .systemModeActiveA11y: "System Proxy mode active",
         .tunRequiresDesktop: "All-app routing requires the desktop service",
 
-        .signInSubtitle: "Enter your personal access pass",
-        .signInPlaceholder: "Access pass or personal link",
+        .signInSubtitle: "Paste your personal link to sign in",
+        .signInPlaceholder: "https://…/sub/…",
         .paste: "Paste",
         .pasteHelp: "Paste from clipboard",
         .continueAction: "Continue",
-        .signInInviteHint: "Open your invite page on cdn.asumi.xyz to sign in automatically.",
+        .signInInviteHint: "Or open your invite page and tap one-tap sign-in.",
 
         .language: "Language",
         .langFollowSystem: "Follow System",
@@ -548,12 +548,12 @@ public struct L10n: Sendable {
         .systemModeActiveA11y: "当前为系统代理模式",
         .tunRequiresDesktop: "全局应用接管需要桌面后台服务",
 
-        .signInSubtitle: "输入你的专属访问凭证",
-        .signInPlaceholder: "访问凭证或专属链接",
+        .signInSubtitle: "粘贴你的专属链接以登录",
+        .signInPlaceholder: "https://…/sub/…",
         .paste: "粘贴",
         .pasteHelp: "从剪贴板粘贴",
         .continueAction: "继续",
-        .signInInviteHint: "在 cdn.asumi.xyz 邀请页点击一键登录即可自动绑定。",
+        .signInInviteHint: "或在邀请页点击一键登录即可自动绑定。",
 
         .language: "语言",
         .langFollowSystem: "跟随系统",
@@ -705,12 +705,12 @@ public struct L10n: Sendable {
         .systemModeActiveA11y: "目前為系統代理模式",
         .tunRequiresDesktop: "全域應用接管需要桌面後台服務",
 
-        .signInSubtitle: "輸入你的專屬存取憑證",
-        .signInPlaceholder: "存取憑證或專屬連結",
+        .signInSubtitle: "貼上你的專屬連結以登入",
+        .signInPlaceholder: "https://…/sub/…",
         .paste: "貼上",
         .pasteHelp: "從剪貼簿貼上",
         .continueAction: "繼續",
-        .signInInviteHint: "在 cdn.asumi.xyz 邀請頁點擊一鍵登入即可自動綁定。",
+        .signInInviteHint: "或在邀請頁點擊一鍵登入即可自動綁定。",
 
         .language: "語言",
         .langFollowSystem: "跟隨系統",

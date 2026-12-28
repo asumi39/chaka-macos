@@ -90,6 +90,11 @@ public struct AccountInfo: Codable, Sendable, Equatable {
         if let code, !code.isEmpty { return code }
         return "Chaka"
     }
+
+    public var serviceHost: String? {
+        guard let raw = baseUrl, let host = URL(string: raw)?.host, !host.isEmpty else { return nil }
+        return host
+    }
 }
 
 public struct NodeItem: Codable, Identifiable, Sendable, Equatable {

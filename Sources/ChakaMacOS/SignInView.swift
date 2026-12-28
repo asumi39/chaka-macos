@@ -2,7 +2,7 @@ import AppKit
 import ChakaKit
 import SwiftUI
 
-/// Dedicated native `cdn.asumi.xyz` sign-in view.
+/// Dedicated native Chaka sign-in view.
 /// Zero server URL fields, zero decorative glows, crisp Obsidian Indigo restraint.
 struct SignInView: View {
     let store: AppStore
