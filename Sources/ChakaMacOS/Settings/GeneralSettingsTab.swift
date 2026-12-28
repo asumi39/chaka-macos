@@ -4,6 +4,8 @@ import SwiftUI
 struct GeneralSettingsTab: View {
     @Bindable var store: AppStore
     @State private var launchAtLoginDraft: Bool = true
+    @State private var langHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var l10n: L10n { store.l10n }
 
@@ -21,16 +23,49 @@ struct GeneralSettingsTab: View {
                             .font(ChakaFont.metaStrong)
                             .foregroundStyle(ChakaTheme.porcelain)
                         Spacer()
-                        Picker(l10n.text(.language), selection: $store.language) {
+                        Menu {
                             ForEach(AppLanguage.allCases) { lang in
-                                Text(lang.nativeLabel(in: store.locale))
-                                    .tag(lang)
+                                Button {
+                                    store.language = lang
+                                } label: {
+                                    HStack {
+                                        Text(lang.nativeLabel(in: store.locale))
+                                        if store.language == lang {
+                                            Image(systemName: "checkmark")
+                                        }
+                                    }
+                                }
                             }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text(store.language.nativeLabel(in: store.locale))
+                                    .font(ChakaFont.metaMedium)
+                                    .foregroundStyle(ChakaTheme.porcelain)
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(ChakaTheme.faint)
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(width: 148, height: ChakaTheme.controlHeight)
+                            .background(
+                                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                                    .fill(langHovered ? ChakaTheme.surfaceHover : ChakaTheme.canvas)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                                    .strokeBorder(ChakaTheme.hairlineStrong, lineWidth: 1)
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: ChakaTheme.radiusControl))
                         }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
-                        .controlSize(.small)
-                        .frame(maxWidth: 160, alignment: .trailing)
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .onHover { langHovered = $0 }
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: langHovered)
+                        .accessibilityLabel(l10n.text(.language))
+                        .accessibilityValue(store.language.nativeLabel(in: store.locale))
                     }
                 }
             }

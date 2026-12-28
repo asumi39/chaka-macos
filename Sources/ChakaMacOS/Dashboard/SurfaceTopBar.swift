@@ -8,6 +8,9 @@ struct SurfaceTopBar: View {
     var onOpenSettings: () -> Void
     var onQuit: (() -> Void)? = nil
 
+    @State private var langHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var l10n: L10n { store.l10n }
 
     var body: some View {
@@ -76,7 +79,7 @@ struct SurfaceTopBar: View {
     }
 
     private var languageMenu: some View {
-        Menu(l10n.text(.menuLanguage), systemImage: "globe") {
+        Menu {
             ForEach(AppLanguage.allCases) { lang in
                 Button {
                     store.language = lang
@@ -89,12 +92,23 @@ struct SurfaceTopBar: View {
                     }
                 }
             }
+        } label: {
+            Image(systemName: "globe")
+                .font(ChakaFont.metaMedium)
+                .foregroundStyle(langHovered ? ChakaTheme.porcelain : ChakaTheme.muted)
+                .frame(width: ChakaTheme.iconButtonSize, height: ChakaTheme.iconButtonSize)
+                .background(
+                    RoundedRectangle(cornerRadius: ChakaTheme.radiusControl)
+                        .fill(langHovered ? ChakaTheme.surfaceHover : Color.clear)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: ChakaTheme.radiusControl))
         }
-        .labelStyle(.iconOnly)
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .foregroundStyle(ChakaTheme.muted)
-        .frame(width: ChakaTheme.iconButtonSize, height: ChakaTheme.iconButtonSize)
+        .fixedSize()
+        .onHover { langHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: langHovered)
         .help(l10n.text(.menuLanguage))
+        .accessibilityLabel(l10n.text(.menuLanguage))
     }
 }
