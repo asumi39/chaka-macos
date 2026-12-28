@@ -54,7 +54,6 @@ public struct UpdateInfo: Codable, Sendable, Equatable {
     public let releaseNotes: String?
     public let sha256: String?
     public let feedUrl: String?
-    public let customFeedUrl: String?
     public let source: String?
     public let autoCheck: Bool
     public let checkedAtUnix: Int64?
@@ -407,28 +406,23 @@ public struct TailnetIDParams: Encodable, Sendable {
 public struct CheckUpdateParams: Encodable, Sendable {
     public let currentVersion: String?
     public let platform: String?
-    public let defaultFeedUrl: String?
     public let force: Bool
 
     public init(
         currentVersion: String? = nil,
         platform: String? = nil,
-        defaultFeedUrl: String? = nil,
         force: Bool = false
     ) {
         self.currentVersion = currentVersion
         self.platform = platform
-        self.defaultFeedUrl = defaultFeedUrl
         self.force = force
     }
 }
 
 public struct SetUpdateConfigParams: Encodable, Sendable {
-    public let feedUrl: String?
     public let autoCheck: Bool?
 
-    public init(feedUrl: String? = nil, autoCheck: Bool? = nil) {
-        self.feedUrl = feedUrl
+    public init(autoCheck: Bool? = nil) {
         self.autoCheck = autoCheck
     }
 }

@@ -14,7 +14,6 @@ CONTENTS="$APP_DIR/Contents"
 
 VERSION="${CHAKA_VERSION:-0.2.0}"
 BUILD_NUMBER="${CHAKA_BUILD_NUMBER:-2}"
-UPDATE_FEED_URL="${CHAKA_UPDATE_FEED_URL:-}"
 
 echo "==> Building chaka-daemon (mihomo v1.19.36 + with_gvisor, $MODE)..."
 mkdir -p "$CORE_DIR/bin"
@@ -44,12 +43,6 @@ chmod +x "$CONTENTS/MacOS/ChakaMacOS" "$CONTENTS/MacOS/chaka-daemon"
 cp "$REPO_DIR/Assets/Chaka.icns" "$CONTENTS/Resources/Chaka.icns"
 if [[ -d "$BIN_DIR/ChakaMacOS_ChakaMacOS.bundle" ]]; then
   cp -R "$BIN_DIR/ChakaMacOS_ChakaMacOS.bundle" "$CONTENTS/Resources/"
-fi
-
-UPDATE_FEED_PLIST=""
-if [[ -n "$UPDATE_FEED_URL" ]]; then
-  UPDATE_FEED_PLIST="    <key>ChakaUpdateFeedURL</key>
-    <string>${UPDATE_FEED_URL}</string>"
 fi
 
 cat > "$CONTENTS/Info.plist" <<PLIST
@@ -85,7 +78,6 @@ cat > "$CONTENTS/Info.plist" <<PLIST
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
-${UPDATE_FEED_PLIST}
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

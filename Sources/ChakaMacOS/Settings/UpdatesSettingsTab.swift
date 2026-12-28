@@ -6,41 +6,25 @@ struct UpdatesSettingsTab: View {
     let store: AppStore
 
     @State private var autoCheckDraft = true
-    @State private var customFeedDraft = ""
-    @State private var isSavingFeed = false
 
     private var l10n: L10n { store.l10n }
-
-    private var savedCustomFeed: String {
-        store.updateInfo?.customFeedUrl ?? ""
-    }
-
-    private var trimmedDraft: String {
-        customFeedDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var isFeedDirty: Bool {
-        trimmedDraft != savedCustomFeed
-    }
 
     var body: some View {
         let info = store.updateInfo
         let hasUpdate = info?.status == .updateAvailable || info?.status == .updateRequired
 
         VStack(spacing: ChakaTheme.sectionGap) {
-            // Card 1: Version & Status (two clean rows; zero 3-way horizontal collision)
+            // Card 1: Version & Status (update source driven strictly by backend runtime JSON)
             ChakaCard(padding: 14, cornerRadius: ChakaTheme.radiusCard) {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 10) {
                         ChakanaEmblem(trayState: .proxy, size: 24)
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 8) {
-                                Text("Chaka v\(store.appVersion)")
-                                    .font(ChakaFont.metaStrong.monospacedDigit())
-                                    .foregroundStyle(ChakaTheme.porcelain)
-                                StatusPill(text: statusBadgeText(info), tint: statusTint(info))
-                            }
+                        HStack(spacing: 8) {
+                            Text("Chaka v\(store.appVersion)")
+                                .font(ChakaFont.metaStrong.monospacedDigit())
+                                .foregroundStyle(ChakaTheme.porcelain)
+                            StatusPill(text: statusBadgeText(info), tint: statusTint(info))
                         }
 
                         Spacer()
@@ -94,54 +78,16 @@ struct UpdatesSettingsTab: View {
                 }
             }
 
-            // Card 2: Preferences & Source (always visible, zero nested disclosure)
+            // Card 2: Automatic check toggle
             ChakaCard(padding: 14, cornerRadius: ChakaTheme.radiusCard) {
-                VStack(alignment: .leading, spacing: 12) {
-                    SettingsToggleRow(
-                        title: l10n.text(.autoCheckUpdates),
-                        isOn: $autoCheckDraft
-                    )
-                    .onChange(of: autoCheckDraft) { _, newVal in
-                        let current = store.updateInfo?.autoCheck ?? true
-                        guard newVal != current else { return }
-                        Task { await store.setAutoCheckUpdates(newVal) }
-                    }
-
-                    ChakaDivider()
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text(l10n.text(.updateSource))
-                                .font(ChakaFont.metaStrong)
-                                .foregroundStyle(ChakaTheme.porcelain)
-                            Spacer()
-                            StatusPill(text: sourceLabel(info?.source), tint: ChakaTheme.muted)
-                        }
-
-                        InsetTextField(
-                            label: l10n.text(.updateSource),
-                            placeholder: l10n.text(.updateSourcePlaceholder),
-                            text: $customFeedDraft
-                        )
-                        .labelsHidden()
-
-                        HStack(spacing: 8) {
-                            Spacer()
-                            if !savedCustomFeed.isEmpty || !customFeedDraft.isEmpty {
-                                Button(l10n.text(.clear)) {
-                                    clearFeed()
-                                }
-                                .buttonStyle(ChakaTextButtonStyle())
-                                .font(ChakaFont.metaMedium)
-                                .disabled(isSavingFeed)
-                            }
-                            Button(l10n.text(.save)) {
-                                saveFeed()
-                            }
-                            .buttonStyle(ChakaSecondaryButtonStyle(compact: true))
-                            .disabled(!isFeedDirty || isSavingFeed)
-                        }
-                    }
+                SettingsToggleRow(
+                    title: l10n.text(.autoCheckUpdates),
+                    isOn: $autoCheckDraft
+                )
+                .onChange(of: autoCheckDraft) { _, newVal in
+                    let current = store.updateInfo?.autoCheck ?? true
+                    guard newVal != current else { return }
+                    Task { await store.setAutoCheckUpdates(newVal) }
                 }
             }
 
@@ -155,18 +101,11 @@ struct UpdatesSettingsTab: View {
         }
         .onAppear {
             autoCheckDraft = store.updateInfo?.autoCheck ?? true
-            customFeedDraft = savedCustomFeed
         }
         .onChange(of: store.updateInfo?.autoCheck) { _, newVal in
             let target = newVal ?? true
             if autoCheckDraft != target {
                 autoCheckDraft = target
-            }
-        }
-        .onChange(of: store.updateInfo?.customFeedUrl) { _, newVal in
-            let target = newVal ?? ""
-            if customFeedDraft != target && !isSavingFeed {
-                customFeedDraft = target
             }
         }
     }
@@ -194,39 +133,6 @@ struct UpdatesSettingsTab: View {
         case .updateAvailable: return ChakaTheme.cobaltBright
         case .upToDate: return ChakaTheme.positive
         case .unconfigured: return ChakaTheme.faint
-        }
-    }
-
-    private func sourceLabel(_ source: String?) -> String {
-        switch source {
-        case "custom": return l10n.text(.updateSourceCustom)
-        case "backend", "inline": return l10n.text(.updateSourceService)
-        case "default": return l10n.text(.updateSourceDefault)
-        default: return l10n.text(.updateSourceAuto)
-        }
-    }
-
-    private func saveFeed() {
-        isSavingFeed = true
-        let target = trimmedDraft
-        Task {
-            let ok = await store.saveUpdateConfig(feedURL: target, autoCheck: nil)
-            if ok {
-                await store.checkForUpdates(force: true)
-            }
-            isSavingFeed = false
-        }
-    }
-
-    private func clearFeed() {
-        customFeedDraft = ""
-        isSavingFeed = true
-        Task {
-            let ok = await store.saveUpdateConfig(feedURL: "", autoCheck: nil)
-            if ok {
-                await store.checkForUpdates(force: true)
-            }
-            isSavingFeed = false
         }
     }
 }

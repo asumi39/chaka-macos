@@ -228,14 +228,6 @@ public struct L10n: Sendable {
         case updateRequiredBadge
         case updateNotConfigured
         case autoCheckUpdates
-        case updateSource
-        case updateSourcePlaceholder
-        case updateSourceAuto
-        case updateSourceCustom
-        case updateSourceService
-        case updateSourceDefault
-        case save
-        case clear
         case versionLabel
         case launchAtLogin
         case silentLaunch
@@ -484,14 +476,6 @@ public struct L10n: Sendable {
         .updateRequiredBadge: "Requires %@+",
         .updateNotConfigured: "No update source configured",
         .autoCheckUpdates: "Check automatically",
-        .updateSource: "Update source",
-        .updateSourcePlaceholder: "https://…/update.json (optional)",
-        .updateSourceAuto: "Automatic",
-        .updateSourceCustom: "Custom",
-        .updateSourceService: "Service",
-        .updateSourceDefault: "Built-in",
-        .save: "Save",
-        .clear: "Clear",
         .versionLabel: "Version %@",
         .launchAtLogin: "Launch at login",
         .silentLaunch: "Start silently",
@@ -686,14 +670,6 @@ public struct L10n: Sendable {
         .updateRequiredBadge: "最低要求 %@",
         .updateNotConfigured: "未配置更新源",
         .autoCheckUpdates: "自动检查更新",
-        .updateSource: "更新源",
-        .updateSourcePlaceholder: "https://…/update.json（可选）",
-        .updateSourceAuto: "自动",
-        .updateSourceCustom: "自定义",
-        .updateSourceService: "服务端下发",
-        .updateSourceDefault: "内置",
-        .save: "保存",
-        .clear: "清除",
         .versionLabel: "版本 %@",
         .launchAtLogin: "开机自启",
         .silentLaunch: "静默启动",
@@ -888,14 +864,6 @@ public struct L10n: Sendable {
         .updateRequiredBadge: "最低要求 %@",
         .updateNotConfigured: "未設定更新來源",
         .autoCheckUpdates: "自動檢查更新",
-        .updateSource: "更新來源",
-        .updateSourcePlaceholder: "https://…/update.json（選填）",
-        .updateSourceAuto: "自動",
-        .updateSourceCustom: "自訂",
-        .updateSourceService: "服務端提供",
-        .updateSourceDefault: "內建",
-        .save: "儲存",
-        .clear: "清除",
         .versionLabel: "版本 %@",
         .launchAtLogin: "開機自啟",
         .silentLaunch: "靜默啟動",

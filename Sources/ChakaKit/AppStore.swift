@@ -125,12 +125,6 @@ public final class AppStore {
         return "0.2.0"
     }
 
-    public var bundleDefaultUpdateFeedURL: String? {
-        guard let raw = Bundle.main.infoDictionary?["ChakaUpdateFeedURL"] as? String else { return nil }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
-    }
-
     public var updateInfo: UpdateInfo? {
         state?.update
     }
@@ -553,7 +547,17 @@ public final class AppStore {
     }
 
     public func setAutoCheckUpdates(_ enabled: Bool) async {
-        await saveUpdateConfig(feedURL: nil, autoCheck: enabled)
+        updateError = nil
+        do {
+            _ = try await transport.setUpdateConfig(SetUpdateConfigParams(autoCheck: enabled))
+            if let snap = try? await transport.fetchState() {
+                self.state = snap
+            }
+        } catch let err as RPCError where err.code == "method_not_found" {
+            // Gracefully ignore when connected to an older running daemon.
+        } catch {
+            updateError = error.localizedDescription
+        }
     }
 
     public func runDiag() async {
@@ -571,7 +575,6 @@ public final class AppStore {
             let params = CheckUpdateParams(
                 currentVersion: appVersion,
                 platform: currentPlatformTag,
-                defaultFeedUrl: bundleDefaultUpdateFeedURL,
                 force: force
             )
             _ = try await transport.checkUpdate(params)
@@ -584,26 +587,6 @@ public final class AppStore {
             if force {
                 updateError = error.localizedDescription
             }
-        }
-    }
-
-    @discardableResult
-    public func saveUpdateConfig(feedURL: String?, autoCheck: Bool?) async -> Bool {
-        updateError = nil
-        do {
-            _ = try await transport.setUpdateConfig(SetUpdateConfigParams(feedUrl: feedURL, autoCheck: autoCheck))
-            if let snap = try? await transport.fetchState() {
-                self.state = snap
-            }
-            if feedURL != nil {
-                dismissedUpdateVersion = nil
-            }
-            return true
-        } catch let err as RPCError where err.code == "method_not_found" {
-            return false
-        } catch {
-            updateError = error.localizedDescription
-            return false
         }
     }
 
