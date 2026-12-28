@@ -412,6 +412,44 @@ struct SettingsSheet: View {
 
                                 ChakaDivider()
 
+                                Toggle(
+                                    l10n.text(.launchAtLogin),
+                                    isOn: Binding(
+                                        get: { store.launchAtLogin },
+                                        set: { store.launchAtLogin = $0 }
+                                    )
+                                )
+                                .font(ChakaFont.metaStrong)
+                                .foregroundStyle(ChakaTheme.porcelain)
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                                .tint(ChakaTheme.cobalt)
+
+                                HStack(alignment: .center, spacing: 8) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(l10n.text(.silentLaunch))
+                                            .font(ChakaFont.metaStrong)
+                                            .foregroundStyle(ChakaTheme.porcelain)
+                                        Text(l10n.text(.silentLaunchSubtitle))
+                                            .font(ChakaFont.caption)
+                                            .foregroundStyle(ChakaTheme.faint)
+                                    }
+                                    Spacer()
+                                    Toggle(
+                                        l10n.text(.silentLaunch),
+                                        isOn: Binding(
+                                            get: { store.silentLaunch },
+                                            set: { store.silentLaunch = $0 }
+                                        )
+                                    )
+                                    .labelsHidden()
+                                    .toggleStyle(.switch)
+                                    .controlSize(.small)
+                                    .tint(ChakaTheme.cobalt)
+                                }
+
+                                ChakaDivider()
+
                                 HStack {
                                     Text(l10n.text(.connectionCheck))
                                         .font(ChakaFont.metaStrong)
@@ -562,6 +600,7 @@ struct SettingsSheet: View {
 
                                     if showDetails {
                                         VStack(spacing: 4) {
+                                            infoRow(l10n.text(.autoSync), store.autoSyncIntervalLabel)
                                             infoRow(l10n.text(.core), v.coreVersion)
                                             infoRow(l10n.text(.mode), v.kernelMode)
                                             infoRow(l10n.text(.protocolLabel), "v\(v.protocolVersion)")

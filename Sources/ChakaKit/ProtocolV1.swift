@@ -131,6 +131,9 @@ public struct AccountInfo: Codable, Sendable, Equatable {
     public let code: String?
     public let expiresAt: String?
     public let baseUrl: String?
+    public let service: String?
+    public let portalUrl: String?
+    public let delayTestUrl: String?
     public let title: String?
     public let configEtag: String?
     public let updateIntervalSecs: Int?
@@ -144,6 +147,9 @@ public struct AccountInfo: Codable, Sendable, Equatable {
     }
 
     public var serviceHost: String? {
+        if let service = service?.trimmingCharacters(in: .whitespacesAndNewlines), !service.isEmpty {
+            return service
+        }
         guard let raw = baseUrl, let host = URL(string: raw)?.host, !host.isEmpty else { return nil }
         return host
     }

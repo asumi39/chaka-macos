@@ -237,6 +237,12 @@ public struct L10n: Sendable {
         case save
         case clear
         case versionLabel
+        case launchAtLogin
+        case silentLaunch
+        case silentLaunchSubtitle
+        case autoSync
+        case syncEveryHours
+        case syncEveryMinutes
 
         // Regions & protocol subtitles
         case regionUSDirect
@@ -472,6 +478,12 @@ public struct L10n: Sendable {
         .save: "Save",
         .clear: "Clear",
         .versionLabel: "Version %@",
+        .launchAtLogin: "Launch at login",
+        .silentLaunch: "Start silently",
+        .silentLaunchSubtitle: "Open in the menu bar without showing a window",
+        .autoSync: "Auto-sync",
+        .syncEveryHours: "Every %@h",
+        .syncEveryMinutes: "Every %@m",
 
         .regionUSDirect: "United States",
         .regionJPDirect: "Japan",
@@ -653,6 +665,12 @@ public struct L10n: Sendable {
         .save: "保存",
         .clear: "清除",
         .versionLabel: "版本 %@",
+        .launchAtLogin: "开机自启",
+        .silentLaunch: "静默启动",
+        .silentLaunchSubtitle: "启动时最小化到菜单栏，不弹出主窗口",
+        .autoSync: "定时同步",
+        .syncEveryHours: "每 %@ 小时",
+        .syncEveryMinutes: "每 %@ 分钟",
 
         .regionUSDirect: "美国",
         .regionJPDirect: "日本",
@@ -834,6 +852,12 @@ public struct L10n: Sendable {
         .save: "儲存",
         .clear: "清除",
         .versionLabel: "版本 %@",
+        .launchAtLogin: "開機自啟",
+        .silentLaunch: "靜默啟動",
+        .silentLaunchSubtitle: "啟動時最小化到選單列，不彈出主視窗",
+        .autoSync: "定時同步",
+        .syncEveryHours: "每 %@ 小時",
+        .syncEveryMinutes: "每 %@ 分鐘",
 
         .regionUSDirect: "美國",
         .regionJPDirect: "日本",

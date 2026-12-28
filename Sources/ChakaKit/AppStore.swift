@@ -39,6 +39,21 @@ public final class AppStore {
             UserDefaults.standard.set(language.rawValue, forKey: Self.languageDefaultsKey)
         }
     }
+    public var launchAtLogin: Bool {
+        didSet {
+            UserDefaults.standard.set(launchAtLogin, forKey: LaunchPreferences.launchAtLoginKey)
+            do {
+                try LaunchAgentManager.shared.syncCurrentApp(enabled: launchAtLogin)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+    public var silentLaunch: Bool {
+        didSet {
+            UserDefaults.standard.set(silentLaunch, forKey: LaunchPreferences.silentLaunchKey)
+        }
+    }
 
     public let transport: any CoreTransport
     private let daemonManager: DaemonManager
@@ -57,9 +72,28 @@ public final class AppStore {
     ) {
         let saved = UserDefaults.standard.string(forKey: Self.languageDefaultsKey)
         self.language = saved.flatMap(AppLanguage.init(rawValue:)) ?? .system
+        self.launchAtLogin = LaunchPreferences.isLaunchAtLoginEnabled()
+        self.silentLaunch = LaunchPreferences.isSilentLaunchEnabled()
         self.dismissedUpdateVersion = UserDefaults.standard.string(forKey: Self.dismissedUpdateDefaultsKey)
         self.transport = transport
         self.daemonManager = daemonManager
+    }
+
+    public func syncLaunchAtLoginIfNeeded() {
+        do {
+            try LaunchAgentManager.shared.syncCurrentApp(enabled: launchAtLogin)
+        } catch {
+            // Keep startup non-fatal; explicit toggle surfaces any write error.
+        }
+    }
+
+    public var autoSyncIntervalLabel: String {
+        let secs = state?.account.updateIntervalSecs ?? 0
+        let effective = secs > 0 ? secs : 3600
+        if effective >= 3600 && effective % 3600 == 0 {
+            return l10n.format(.syncEveryHours, "\(effective / 3600)")
+        }
+        return l10n.format(.syncEveryMinutes, "\(max(5, effective / 60))")
     }
 
     public var appVersion: String {
