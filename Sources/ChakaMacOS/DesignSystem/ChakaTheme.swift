@@ -33,6 +33,7 @@ enum ChakaTheme {
     // Semantic status hues
     static let positive = Color(hex: 0x3ECF8E)
     static let warning  = Color(hex: 0xF0B429)
+    static let slow     = Color(hex: 0xF0883E)
     static let danger   = Color(hex: 0xEF7A82)
 
     // Standardized spacing & geometry (4pt/8pt grid)
@@ -56,9 +57,11 @@ enum ChakaTheme {
     }
 
     static func latencyColor(ms: Int) -> Color {
+        // Calibrated for real-world HTTPS URL-test RTTs (not raw ICMP ping).
         if ms < 0 { return danger }
-        if ms < 160 { return positive }
-        if ms < 320 { return warning }
+        if ms < 300 { return positive }
+        if ms < 700 { return warning }
+        if ms < 1200 { return slow }
         return danger
     }
 }
