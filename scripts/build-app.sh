@@ -12,9 +12,16 @@ CORE_DIR="$(cd "$REPO_DIR/../chaka-core" && pwd)"
 APP_DIR="$REPO_DIR/build/Chaka.app"
 CONTENTS="$APP_DIR/Contents"
 
-echo "==> Building chaka-daemon (mihomo v1.19.36 + with_gvisor)..."
+VERSION="${CHAKA_VERSION:-0.2.0}"
+BUILD_NUMBER="${CHAKA_BUILD_NUMBER:-2}"
+
+echo "==> Building chaka-daemon (mihomo v1.19.36 + with_gvisor, $MODE)..."
 mkdir -p "$CORE_DIR/bin"
-(cd "$CORE_DIR" && CGO_ENABLED=0 go build -tags with_gvisor -trimpath -o bin/chaka-daemon ./cmd/chaka-daemon)
+if [[ "$MODE" == "release" ]]; then
+  (cd "$CORE_DIR" && CGO_ENABLED=0 go build -tags with_gvisor -trimpath -ldflags "-s -w" -o bin/chaka-daemon ./cmd/chaka-daemon)
+else
+  (cd "$CORE_DIR" && CGO_ENABLED=0 go build -tags with_gvisor -trimpath -o bin/chaka-daemon ./cmd/chaka-daemon)
+fi
 
 echo "==> Building ChakaMacOS ($MODE)..."
 if [[ "$MODE" == "release" ]]; then
@@ -38,7 +45,7 @@ if [[ -d "$BIN_DIR/ChakaMacOS_ChakaMacOS.bundle" ]]; then
   cp -R "$BIN_DIR/ChakaMacOS_ChakaMacOS.bundle" "$CONTENTS/Resources/"
 fi
 
-cat > "$CONTENTS/Info.plist" <<'PLIST'
+cat > "$CONTENTS/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -50,9 +57,9 @@ cat > "$CONTENTS/Info.plist" <<'PLIST'
     <key>CFBundleIdentifier</key>
     <string>xyz.asumi.chaka</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>${BUILD_NUMBER}</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>${VERSION}</string>
     <key>CFBundleExecutable</key>
     <string>ChakaMacOS</string>
     <key>CFBundleIconFile</key>
@@ -87,4 +94,7 @@ cat > "$CONTENTS/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-echo "==> Built $APP_DIR"
+echo "==> Ad-hoc signing $APP_DIR..."
+codesign --force --deep --sign - "$APP_DIR"
+
+echo "==> Built $APP_DIR ($VERSION build $BUILD_NUMBER)"
