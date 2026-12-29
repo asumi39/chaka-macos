@@ -388,8 +388,8 @@ private func runSelfTest() throws {
     }
 }
 
-let rawArgs = Array(CommandLine.arguments.dropFirst())
-let command: HelperCommand
+private let rawArgs = Array(CommandLine.arguments.dropFirst())
+private let command: HelperCommand
 do {
     command = try parseArgs(rawArgs)
 } catch let err as HelperFailure {
