@@ -3,7 +3,11 @@ name: macOS CI
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 env:
   CHAKA_VERSION: "0.1.0"
@@ -62,3 +66,100 @@ jobs:
             chaka-macos/dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    needs: [build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download macOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Chaka-${{ env.CHAKA_VERSION }}-macos-arm64
+          path: release-assets
+
+      - name: Verify checksums and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VER: ${{ env.CHAKA_VERSION }}
+          RUN_ID: ${{ github.run_id }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          expected_tag="v${VER}"
+          if [[ "$TAG" != "$expected_tag" ]]; then
+            echo "Tag mismatch: expected ${expected_tag}, got ${TAG}" >&2
+            exit 1
+          fi
+          cd release-assets
+          if grep -q $'\r' SHA256SUMS.txt; then
+            echo "SHA256SUMS.txt must use LF line endings" >&2
+            exit 1
+          fi
+          sha256sum -c SHA256SUMS.txt
+          python3 - <<'PY'
+          import os
+          sums = {}
+          with open("SHA256SUMS.txt", "r", encoding="utf-8") as f:
+              for line in f:
+                  parts = line.strip().split()
+                  if len(parts) == 2:
+                      sums[parts[1]] = parts[0]
+          tag = os.environ["TAG"]
+          ver = os.environ["VER"]
+          sha = os.environ["SHA"][:7]
+          run_id = os.environ["RUN_ID"]
+          dmg = f"Chaka-{ver}-macos-arm64.dmg"
+          zfile = f"Chaka-{ver}-macos-arm64.zip"
+          notes = f"""## Requirements
+
+          - macOS 14.0 or later (Apple Silicon `arm64`)
+
+          ## Downloads
+
+          | File | SHA-256 |
+          | --- | --- |
+          | `{dmg}` | `{sums[dmg]}` |
+          | `{zfile}` | `{sums[zfile]}` |
+
+          ## Highlights
+
+          - **Launch at login & silent startup fix**: Both remain disabled until after a successful sign-in, and explicit user choices are preserved across restarts and subsequent sign-ins.
+          - **Embedded `mihomo` `v1.19.36` (`with_gvisor`)** with System Proxy and one-click TUN all-app routing via a privileged `LaunchDaemon` helper.
+          - **Official Tailscale browser OAuth** with single-active multi-tailnet switching (no overlapping routes or MagicDNS collisions).
+          - **Zero hardcoded backend domains**: Onboard via `chaka://auth?base=<origin>&token=<token>` links or subscription URLs with silent `api_base` / `fallback_bases` migration and HTTP `308` handling.
+          - **Stable live TUN reconcile**: Physical-interface-filtered network monitoring and non-destructive DNS cache flushes prevent first-connection drops.
+          - **Synchronous quit cleanup**: Cleanly stops listeners/TUN, restores system proxy, and flushes DNS cache on Quit.
+          - **Trilingual UI**: Automatic system locale detection plus manual switching between `English`, `简体中文`, and `繁體中文`.
+          - **Obsidian Indigo (V2-2d)** visual design with 4-tier HTTPS latency colors and 3-state monochrome menu bar icon.
+
+          ## First Launch (Ad-Hoc Signed Build)
+
+          This release is ad-hoc signed without a paid Apple Developer ID certificate. If macOS Gatekeeper blocks the app on first launch, run:
+
+          ```bash
+          xattr -cr /Applications/Chaka.app
+          ```
+
+          ## Verify Checksums
+
+          ```bash
+          shasum -a 256 -c SHA256SUMS.txt
+          ```
+
+          > Note: Built from commit `{sha}` (GitHub Actions Run `{run_id}`).
+          """
+          with open("/tmp/release-notes.md", "w", encoding="utf-8") as out:
+              out.write(notes)
+          PY
+          gh release create "$TAG" \
+            "Chaka-${VER}-macos-arm64.dmg" \
+            "Chaka-${VER}-macos-arm64.zip" \
+            SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Chaka for macOS ${TAG}" \
+            --notes-file /tmp/release-notes.md \
+            --latest
