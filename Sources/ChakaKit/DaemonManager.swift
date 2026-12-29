@@ -185,138 +185,132 @@ public final class DaemonManager: @unchecked Sendable {
         }
     }
 
+    public func findServiceHelperBinary() -> URL? {
+        let fm = FileManager.default
+        var candidates: [URL] = []
+
+        if let envPath = ProcessInfo.processInfo.environment["CHAKA_SERVICE_HELPER_PATH"], !envPath.isEmpty {
+            candidates.append(URL(fileURLWithPath: envPath))
+        }
+        if let execURL = Bundle.main.executableURL {
+            let dir = execURL.deletingLastPathComponent()
+            candidates.append(dir.appendingPathComponent("ChakaServiceHelper"))
+        }
+        let cwd = URL(fileURLWithPath: fm.currentDirectoryPath)
+        candidates.append(cwd.appendingPathComponent(".build/release/ChakaServiceHelper"))
+        candidates.append(cwd.appendingPathComponent(".build/debug/ChakaServiceHelper"))
+
+        for url in candidates where fm.isExecutableFile(atPath: url.path) {
+            return url
+        }
+        return nil
+    }
+
     /// Installs or upgrades the minimal root `chaka-kernel-helper` LaunchDaemon
     /// and removes any legacy monolithic `xyz.asumi.chaka.daemon` installation.
     /// Keeps the user-space control plane running uninterrupted.
-    public func installPrivilegedService(transport: DaemonSocketTransport) async throws -> StateSnapshot {
+    public func installPrivilegedService(
+        transport: DaemonSocketTransport,
+        prompt: String? = nil
+    ) async throws -> StateSnapshot {
         guard let binary = findDaemonBinary() else {
             throw RPCError(code: "daemon_missing", message: "Cannot find chaka-daemon binary to install TUN kernel helper.")
         }
+        guard let helperTool = findServiceHelperBinary() else {
+            throw RPCError(
+                code: "helper_installer_missing",
+                message: "Cannot find ChakaServiceHelper binary in app bundle. Rebuild via scripts/build-app.sh."
+            )
+        }
 
-        let uid = Darwin.getuid()
-        let dataDir = DaemonPaths.dataDir
-        let helperBin = DaemonPaths.kernelHelperBinaryPath
-        let helperSock = DaemonPaths.kernelHelperSocketPath
-        let helperLabel = DaemonPaths.kernelHelperLabel
-        let helperPlist = DaemonPaths.kernelHelperPlist
-        let legacyLabel = DaemonPaths.legacyLabel
-        let legacyPlist = DaemonPaths.legacyPlist
-        let legacyBin = DaemonPaths.legacyBinaryPath
-        let legacySock = DaemonPaths.legacySocketPath
-        let binDir = URL(fileURLWithPath: helperBin).deletingLastPathComponent().path
+        let fm = FileManager.default
+        let expectedSHA = Self.sha256Hex(ofFile: binary)
 
-        let script = """
-        #!/bin/bash
-        set -e
-        launchctl bootout "system/\(legacyLabel)" 2>/dev/null || true
-        rm -f "\(legacyPlist)" "\(legacyBin)" "\(legacySock)"
-        mkdir -p "\(binDir)"
-        cp "\(binary.path)" "\(helperBin)"
-        chown root:wheel "\(helperBin)"
-        chmod 755 "\(helperBin)"
-        cat > "\(helperPlist)" <<'PLIST'
-        <?xml version="1.0" encoding="UTF-8"?>
-        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-        <plist version="1.0">
-        <dict>
-            <key>Label</key>
-            <string>\(helperLabel)</string>
-            <key>ProgramArguments</key>
-            <array>
-                <string>\(helperBin)</string>
-                <string>--kernel-helper</string>
-                <string>--socket</string>
-                <string>\(helperSock)</string>
-                <string>--socket-uid</string>
-                <string>\(uid)</string>
-                <string>--data-dir</string>
-                <string>\(dataDir)</string>
-            </array>
-            <key>RunAtLoad</key>
-            <true/>
-            <key>KeepAlive</key>
-            <true/>
-            <key>StandardErrorPath</key>
-            <string>/var/log/chaka-kernel-helper.log</string>
-            <key>StandardOutPath</key>
-            <string>/var/log/chaka-kernel-helper.log</string>
-        </dict>
-        </plist>
-        PLIST
-        chown root:wheel "\(helperPlist)"
-        chmod 644 "\(helperPlist)"
-        chown -R "\(uid)" "\(dataDir)" 2>/dev/null || true
-        launchctl bootout "system/\(helperLabel)" 2>/dev/null || true
-        sleep 0.4
-        launchctl bootstrap system "\(helperPlist)"
-        """
+        // Stage the daemon binary into a private temp directory so the root helper
+        // never trips TCC prompts when Chaka.app is launched from ~/Downloads or ~/Desktop.
+        let stageDir = fm.temporaryDirectory.appendingPathComponent("chaka-stage-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: stageDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: stageDir) }
+        let stagedBinary = stageDir.appendingPathComponent("chaka-daemon")
+        try fm.copyItem(at: binary, to: stagedBinary)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: stagedBinary.path)
 
-        try await runPrivilegedScript(script)
+        var args = [
+            "install",
+            "--daemon", stagedBinary.path,
+            "--uid", String(Darwin.getuid()),
+            "--data-dir", DaemonPaths.dataDir,
+        ]
+        if let expectedSHA, !expectedSHA.isEmpty {
+            args.append(contentsOf: ["--expected-sha256", expectedSHA])
+        }
 
-        for _ in 0..<40 {
+        let authPrompt = prompt ?? "Chaka needs administrator permission to install its network routing service."
+        try await PrivilegedExecutor.runPrivilegedTool(
+            toolPath: helperTool.path,
+            arguments: args,
+            prompt: authPrompt
+        )
+
+        // Poll comfortably past HybridKernel's 2s helper status cache TTL.
+        for _ in 0..<45 {
             if let snap = try? await transport.fetchState(),
                snap.helper?.status == .ready,
                snap.isTunPrivileged {
                 return snap
             }
-            try await Task.sleep(for: .milliseconds(100))
+            try await Task.sleep(for: .milliseconds(150))
         }
         if let snap = try? await transport.fetchState(), snap.isTunPrivileged {
             return snap
         }
-        throw RPCError(code: "tun_service_timeout", message: "TUN kernel helper started but socket \(helperSock) did not respond")
+        throw RPCError(
+            code: "tun_service_timeout",
+            message: "TUN kernel helper started but socket \(DaemonPaths.kernelHelperSocketPath) did not respond"
+        )
     }
 
     /// Removes both the decoupled kernel helper and any legacy monolithic LaunchDaemon.
-    public func uninstallPrivilegedService(transport: DaemonSocketTransport) async throws {
-        let uid = Darwin.getuid()
-        let dataDir = DaemonPaths.dataDir
-        let helperLabel = DaemonPaths.kernelHelperLabel
-        let helperPlist = DaemonPaths.kernelHelperPlist
-        let helperBin = DaemonPaths.kernelHelperBinaryPath
-        let helperSock = DaemonPaths.kernelHelperSocketPath
-        let legacyLabel = DaemonPaths.legacyLabel
-        let legacyPlist = DaemonPaths.legacyPlist
-        let legacyBin = DaemonPaths.legacyBinaryPath
-        let legacySock = DaemonPaths.legacySocketPath
-        let script = """
-        #!/bin/bash
-        launchctl bootout "system/\(helperLabel)" 2>/dev/null || true
-        launchctl bootout "system/\(legacyLabel)" 2>/dev/null || true
-        sleep 0.4
-        rm -f "\(helperPlist)" "\(helperBin)" "\(helperSock)" "\(legacyPlist)" "\(legacyBin)" "\(legacySock)"
-        chown -R "\(uid)" "\(dataDir)" 2>/dev/null || true
-        """
-        try await runPrivilegedScript(script)
-        _ = try await ensureRunning(transport: transport, stub: false)
-    }
-
-    private func runPrivilegedScript(_ content: String) async throws {
-        let tmpURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("chaka-helper-\(UUID().uuidString).sh")
-        try content.write(to: tmpURL, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tmpURL.path)
-        defer { try? FileManager.default.removeItem(at: tmpURL) }
-
-        let appleScript = "do shell script \"/bin/bash '\(tmpURL.path)'\" with administrator privileges"
-        let result: (Int32, String) = try await Task.detached(priority: .userInitiated) {
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            proc.arguments = ["-e", appleScript]
-            let errPipe = Pipe()
-            proc.standardError = errPipe
-            proc.standardOutput = FileHandle.nullDevice
-            try proc.run()
-            proc.waitUntilExit()
-            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-            let errText = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return (proc.terminationStatus, errText)
-        }.value
-
-        if result.0 != 0 {
-            let msg = result.1.contains("-128") ? "Administrator authorization was canceled" : (result.1.isEmpty ? "Authorization failed" : result.1)
-            throw RPCError(code: "auth_failed", message: msg)
+    @discardableResult
+    public func uninstallPrivilegedService(
+        transport: DaemonSocketTransport,
+        prompt: String? = nil
+    ) async throws -> StateSnapshot {
+        guard let helperTool = findServiceHelperBinary() else {
+            throw RPCError(
+                code: "helper_installer_missing",
+                message: "Cannot find ChakaServiceHelper binary in app bundle. Rebuild via scripts/build-app.sh."
+            )
         }
+
+        let authPrompt = prompt ?? "Chaka needs administrator permission to remove its network routing service."
+        try await PrivilegedExecutor.runPrivilegedTool(
+            toolPath: helperTool.path,
+            arguments: [
+                "uninstall",
+                "--uid", String(Darwin.getuid()),
+                "--data-dir", DaemonPaths.dataDir,
+            ],
+            prompt: authPrompt
+        )
+
+        _ = try await ensureRunning(transport: transport, stub: false)
+
+        // Poll past HybridKernel's 2s helper status cache TTL so UI reflects removal immediately.
+        var lastSnap: StateSnapshot?
+        for _ in 0..<30 {
+            if let snap = try? await transport.fetchState() {
+                lastSnap = snap
+                if !(snap.helper?.installed ?? false) && !snap.isTunPrivileged {
+                    return snap
+                }
+            }
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        if let lastSnap {
+            return lastSnap
+        }
+        return try await transport.fetchState()
     }
 
     /// Synchronously asks `chaka-daemon` (owned or reused) to disconnect and exit,

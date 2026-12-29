@@ -12,8 +12,8 @@ CORE_DIR="$(cd "$REPO_DIR/../chaka-core" && pwd)"
 APP_DIR="$REPO_DIR/build/Chaka.app"
 CONTENTS="$APP_DIR/Contents"
 
-VERSION="${CHAKA_VERSION:-0.1.2}"
-BUILD_NUMBER="${CHAKA_BUILD_NUMBER:-3}"
+VERSION="${CHAKA_VERSION:-0.1.3}"
+BUILD_NUMBER="${CHAKA_BUILD_NUMBER:-4}"
 ARCH="${CHAKA_ARCH:-$(uname -m)}"
 case "$ARCH" in
   arm64)  GO_ARCH="arm64" ;;
@@ -29,7 +29,7 @@ else
   (cd "$CORE_DIR" && CGO_ENABLED=0 GOOS=darwin GOARCH="$GO_ARCH" go build -tags with_gvisor -trimpath -o bin/chaka-daemon ./cmd/chaka-daemon)
 fi
 
-echo "==> Building ChakaMacOS ($MODE, $ARCH)..."
+echo "==> Building ChakaMacOS and ChakaServiceHelper ($MODE, $ARCH)..."
 if [[ "$MODE" == "release" ]]; then
   (cd "$REPO_DIR" && swift build -c release --arch "$ARCH")
   BIN_DIR="$(cd "$REPO_DIR" && swift build -c release --arch "$ARCH" --show-bin-path)"
@@ -43,8 +43,9 @@ rm -rf "$APP_DIR"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 
 cp "$BIN_DIR/ChakaMacOS" "$CONTENTS/MacOS/ChakaMacOS"
+cp "$BIN_DIR/ChakaServiceHelper" "$CONTENTS/MacOS/ChakaServiceHelper"
 cp "$CORE_DIR/bin/chaka-daemon" "$CONTENTS/MacOS/chaka-daemon"
-chmod +x "$CONTENTS/MacOS/ChakaMacOS" "$CONTENTS/MacOS/chaka-daemon"
+chmod +x "$CONTENTS/MacOS/ChakaMacOS" "$CONTENTS/MacOS/ChakaServiceHelper" "$CONTENTS/MacOS/chaka-daemon"
 
 cp "$REPO_DIR/Assets/Chaka.icns" "$CONTENTS/Resources/Chaka.icns"
 if [[ -d "$BIN_DIR/ChakaMacOS_ChakaMacOS.bundle" ]]; then
@@ -119,6 +120,14 @@ if [[ "${CHAKA_SKIP_SMOKE_TEST:-0}" == "1" ]]; then
 elif [[ "$HOST_ARCH" != "$ARCH" ]]; then
   echo "==> Skipping live startup smoke test (cross-compiling $ARCH on $HOST_ARCH host)"
 else
+  echo "==> Smoke test: ChakaServiceHelper --self-test..."
+  HELPER_OUT="$("$CONTENTS/MacOS/ChakaServiceHelper" --self-test)"
+  echo "$HELPER_OUT"
+  if [[ "$HELPER_OUT" != *"CHAKA_HELPER_RESULT:OK"* ]]; then
+    echo "Smoke test FAILED: ChakaServiceHelper --self-test did not report OK" >&2
+    exit 1
+  fi
+
   # Startup smoke test: launches with --smoke-test so it exercises AppKit/SwiftUI
   # and TrayIconLoader inside the signed .app without touching any running daemon
   # or LaunchAgent, then exits cleanly via _exit(0).

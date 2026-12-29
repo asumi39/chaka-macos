@@ -43,8 +43,15 @@ struct NetworkSettingsTab: View {
                     Spacer()
                     if helperNeedsUpgrade {
                         HStack(spacing: 8) {
-                            Button(l10n.text(.updateService)) {
+                            Button {
                                 Task { await store.upgradeTUNService() }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    if store.isUpgradingHelper {
+                                        ProgressView().controlSize(.mini).tint(ChakaTheme.porcelain)
+                                    }
+                                    Text(l10n.text(.updateService))
+                                }
                             }
                             .buttonStyle(ChakaPrimaryButtonStyle(compact: true))
                             .disabled(store.isBusy || store.isUpgradingHelper)
@@ -56,45 +63,51 @@ struct NetworkSettingsTab: View {
                             .font(ChakaFont.metaStrong)
                             .disabled(store.isBusy || store.isUpgradingHelper)
                         }
-                        .confirmationDialog(
-                            l10n.text(.removeTunConfirmTitle),
-                            isPresented: $confirmRemoveTUN,
-                            titleVisibility: .visible
-                        ) {
-                            Button(l10n.text(.remove), role: .destructive) {
-                                Task { await store.uninstallTUNService() }
-                            }
-                            Button(l10n.text(.cancel), role: .cancel) {}
-                        } message: {
-                            Text(l10n.text(.removeTunConfirmBody))
-                        }
                     } else if helperInstalled {
-                        Button(l10n.text(.removeEllipsis), role: .destructive) {
+                        Button(role: .destructive) {
                             confirmRemoveTUN = true
+                        } label: {
+                            HStack(spacing: 5) {
+                                if store.isUpgradingHelper {
+                                    ProgressView().controlSize(.mini).tint(ChakaTheme.danger)
+                                }
+                                Text(l10n.text(.removeEllipsis))
+                            }
                         }
                         .buttonStyle(ChakaDestructiveTextButtonStyle())
                         .font(ChakaFont.metaStrong)
-                        .disabled(store.isBusy)
-                        .confirmationDialog(
-                            l10n.text(.removeTunConfirmTitle),
-                            isPresented: $confirmRemoveTUN,
-                            titleVisibility: .visible
-                        ) {
-                            Button(l10n.text(.remove), role: .destructive) {
-                                Task { await store.uninstallTUNService() }
-                            }
-                            Button(l10n.text(.cancel), role: .cancel) {}
-                        } message: {
-                            Text(l10n.text(.removeTunConfirmBody))
-                        }
+                        .disabled(store.isBusy || store.isUpgradingHelper)
                     } else {
-                        Button(l10n.text(.enable)) {
+                        Button {
                             Task { await store.installTUNService() }
+                        } label: {
+                            HStack(spacing: 5) {
+                                if store.isUpgradingHelper {
+                                    ProgressView().controlSize(.mini).tint(ChakaTheme.muted)
+                                }
+                                Text(l10n.text(.enable))
+                            }
                         }
                         .buttonStyle(ChakaSecondaryButtonStyle(compact: true))
-                        .disabled(store.isBusy)
+                        .disabled(store.isBusy || store.isUpgradingHelper)
                     }
                 }
+            }
+            .confirmationDialog(
+                l10n.text(.removeTunConfirmTitle),
+                isPresented: $confirmRemoveTUN,
+                titleVisibility: .visible
+            ) {
+                Button(l10n.text(.remove), role: .destructive) {
+                    // Let AppKit finish dismissing the confirmation sheet before SecurityAgent opens.
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(150))
+                        await store.uninstallTUNService()
+                    }
+                }
+                Button(l10n.text(.cancel), role: .cancel) {}
+            } message: {
+                Text(l10n.text(.removeTunConfirmBody))
             }
 
             // Card 2: Connection check (full width so IPv6 never clips)

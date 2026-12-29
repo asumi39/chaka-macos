@@ -21,8 +21,8 @@ permissions:
   contents: read
 
 env:
-  CHAKA_VERSION: "0.1.2"
-  CHAKA_BUILD_NUMBER: "3"
+  CHAKA_VERSION: "0.1.3"
+  CHAKA_BUILD_NUMBER: "4"
   CHAKA_ARCH: "arm64"
 
 jobs:
@@ -88,7 +88,7 @@ jobs:
             echo "CFBundleShortVersionString mismatch: expected ${CHAKA_VERSION}, got ${actual_ver}" >&2
             exit 1
           fi
-          for bin in build/Chaka.app/Contents/MacOS/ChakaMacOS build/Chaka.app/Contents/MacOS/chaka-daemon; do
+          for bin in build/Chaka.app/Contents/MacOS/ChakaMacOS build/Chaka.app/Contents/MacOS/ChakaServiceHelper build/Chaka.app/Contents/MacOS/chaka-daemon; do
             archs="$(lipo -archs "$bin")"
             echo "$bin -> $archs"
             if [[ "$archs" != "${CHAKA_ARCH}" ]]; then
@@ -193,12 +193,12 @@ jobs:
 
           ## Highlights
 
-          - **Patch release `v{ver}`** (macOS startup crash fix & automated smoke test; pairs with `chaka-core` `0.1.x` / `v0.1.2`).
-          - **Fixed packaged `.app` startup crash**: `TrayIconLoader` no longer touches SwiftPM's `Bundle.module` accessor inside `.app` bundles (avoiding instant `"could not load resource bundle"` crashes across toolchains), resolving tray icons directly from `Bundle.main` (`Contents/Resources`) with a safe `Bundle(url:)` fallback to the nested resource bundle.
-          - **Tray assets & CI startup smoke test**: Copies all three `tray-*@2x.png` icons directly into `Contents/Resources/` with explicit assertions in `build-app.sh` and CI, and adds a side-effect-free `--smoke-test` startup check executed on a native `x86_64` debug bundle in CI before packaging `arm64`.
-          - **Bundled `chaka-core` `v0.1.2`**: Rejects cross-OS GitHub release assets, guards non-Android arch mismatches, and preserves client version/platform across background update checks (on top of `v0.1.1` teardown/proxy/DNS cleanup and `HelperVersion = 1.2` watchdogs).
-          - **Embedded `mihomo` `v1.19.36` (`with_gvisor`)** with System Proxy and one-click TUN all-app routing via a privileged `LaunchDaemon` helper.
-          - **Official Tailscale browser OAuth** with single-active multi-tailnet switching and zero hardcoded backend domains.
+          - **Patch release `v{ver}`** (macOS privileged helper install/remove hang fix; pairs with `chaka-core` `0.1.x` / `v0.1.2`).
+          - **Fixed privileged helper install/remove hang**: Replaced brittle out-of-process `/usr/bin/osascript` bash scripts with in-process `Security.framework` authorization (`AuthorizationCreate` + `AuthorizationCopyRights` + `dlsym`-loaded `AuthorizationExecuteWithPrivileges`) invoking a dedicated `ChakaServiceHelper` CLI, with a hardened timeout-bounded fallback.
+          - **TN2083 root normalization & reliable `launchctl` lifecycle**: `ChakaServiceHelper` normalizes `setgid(0)+setuid(0)` before calling `launchctl` (`bootout` wait, atomic binary install, `launchctl enable`, `bootstrap`, and `kickstart`), isolates child stdout/stderr pipes, and stages daemon binaries inside a private temp directory to avoid TCC stalls.
+          - **Non-hanging UI & sheet dismissal fix**: Bounded authorization/execution timeouts prevent `AppStore.isBusy` from locking permanently; consolidated duplicate `.confirmationDialog` modifiers in Network Settings with a brief sheet-dismissal yield before prompting; added inline progress spinners and trilingual auth error messages; made `.tun -> .systemProxy` best-effort before uninstalling.
+          - **Bundled `ChakaServiceHelper --self-test` in CI smoke tests** and verified `arm64` Mach-O headers for all three bundled binaries (`ChakaMacOS`, `ChakaServiceHelper`, `chaka-daemon`).
+          - **Bundled `chaka-core` `v0.1.2`**: Rejects cross-OS GitHub release assets, guards non-Android arch mismatches, and preserves client version/platform across background update checks.
 
           ## First Launch (Ad-Hoc Signed Build)
 

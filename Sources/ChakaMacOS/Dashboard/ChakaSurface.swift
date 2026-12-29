@@ -129,6 +129,9 @@ struct ChakaSurface: View {
                 return true
             }
         }
+        if store.helperNeedsUpgrade, store.helperInfo != nil {
+            return true
+        }
         return store.visibleError != nil
     }
 }

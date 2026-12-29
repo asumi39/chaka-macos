@@ -7,6 +7,7 @@ let package = Package(
     products: [
         .library(name: "ChakaKit", targets: ["ChakaKit"]),
         .executable(name: "ChakaMacOS", targets: ["ChakaMacOS"]),
+        .executable(name: "ChakaServiceHelper", targets: ["ChakaServiceHelper"]),
     ],
     targets: [
         .target(name: "ChakaKit"),
@@ -14,6 +15,9 @@ let package = Package(
             name: "ChakaMacOS",
             dependencies: ["ChakaKit"],
             resources: [.process("Resources")]
+        ),
+        .executableTarget(
+            name: "ChakaServiceHelper"
         ),
         .testTarget(
             name: "ChakaKitTests",

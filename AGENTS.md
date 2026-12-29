@@ -9,7 +9,7 @@
 | Repository | Visibility | Stack | Status |
 | --- | --- | --- | --- |
 | `asumi39/chaka-core` | Public (MIT) | Go 1.24 · `mihomo v1.19.36` · `sing-tun@v0.4.30` | **Production · `v0.1.2`** |
-| `asumi39/chaka-macos` | Public (MIT) | SwiftPM · SwiftUI · AppKit · WKWebView | **Production · `v0.1.2`** |
+| `asumi39/chaka-macos` | Public (MIT) | SwiftPM · SwiftUI · AppKit · WKWebView | **Production · `v0.1.3`** |
 | `asumi39/chaka-windows` | Public (MIT) | .NET 8 · WinUI 3 (`ARM64` + `x64`) · WebView2 · Inno Setup 6 | **Preview · `v0.1.1`** |
 | `asumi39/chaka-linux` | Public (MIT) | Rust · GTK4 / Libadwaita · systemd | Scaffold |
 | `asumi39/chaka-android` | Public (MIT) | Kotlin · Jetpack Compose · VpnService | **Preview · `v0.1.0`** |
@@ -30,11 +30,13 @@
 
 ## Architecture & Key Files
 
-- `Package.swift`: Dual SwiftPM targets (`ChakaKit` library + `ChakaMacOS` executable) and `ChakaKitTests`.
+- `Package.swift`: SwiftPM targets (`ChakaKit` library, `ChakaMacOS` app executable, `ChakaServiceHelper` zero-AppKit privileged LaunchDaemon installer/uninstaller CLI, and `ChakaKitTests`).
+- `Sources/ChakaServiceHelper/main.swift`: Dedicated root installer/uninstaller CLI (`--self-test`, `install`, `uninstall`), normalizing `setgid(0)+setuid(0)` per Apple TN2083, atomic helper copy, `launchctl enable` + `bootstrap` + `kickstart`, and sentinel output (`CHAKA_HELPER_RESULT:OK|ERR:...`).
 - `Sources/ChakaKit/`:
   - `ProtocolV1.swift`: Wire types matching `chaka-core/protocol/v1`.
   - `CoreTransport.swift`: Unix socket JSON-RPC client.
-  - `DaemonManager.swift`: Bundled user daemon lifecycle (`BinarySHA256` auto-refresh), root `xyz.asumi.chaka.kernel` LaunchDaemon install/upgrade, legacy `xyz.asumi.chaka.daemon` migration, and synchronous `shutdownDaemonSync()`.
+  - `PrivilegedExecutor.swift`: In-process `Security.framework` authorization (`AuthorizationCreate` + `AuthorizationCopyRights` + `dlsym`-loaded `AuthorizationExecuteWithPrivileges`) with app activation, bounded timeouts, non-blocking pipe polling, and hardened timeout-bounded `osascript` fallback.
+  - `DaemonManager.swift`: Bundled user daemon lifecycle (`BinarySHA256` auto-refresh), root `xyz.asumi.chaka.kernel` LaunchDaemon install/uninstall via `ChakaServiceHelper`, legacy `xyz.asumi.chaka.daemon` migration, and synchronous `shutdownDaemonSync()`.
   - `AppStore.swift`: Observable application state and RPC actions.
   - `AppUpdater.swift`: Streaming HTTPS downloader, mandatory `CryptoKit.SHA256` check for background auto-staging, `.zip`/`.dmg` extraction, `Info.plist`/`codesign` verification, and atomic swap + relaunch.
   - `LaunchPreferences.swift`: Autostart & silent-launch preferences.
@@ -46,8 +48,8 @@
   - `DesignSystem/`: `ChakaTheme.swift`, `ChakaFont.swift`, `ChakaChrome.swift`, `ChakaButtonStyles.swift`, `ChakaFormComponents.swift`, `ChakanaEmblem.swift`.
   - `Settings/`: `SettingsWindowView.swift` and 4 tabs (`GeneralSettingsTab`, `NetworkSettingsTab`, `UpdatesSettingsTab`, `AccountSettingsTab`).
   - `SignIn/`, `Tailnet/`, `Utilities/TrayIconLoader.swift`, `Resources/tray-*@2x.png`.
-- `Tests/ChakaKitTests/`: `AppUpdaterTests`, `LaunchPreferencesTests`, `LocalizationTests`, `TransportTests`.
-- `scripts/build-app.sh` & `scripts/package-release.sh`: Build, bundle `chaka-daemon`, sign, and package `.zip`/`.dmg` + LF `SHA256SUMS.txt`.
+- `Tests/ChakaKitTests/`: `AppUpdaterTests`, `LaunchPreferencesTests`, `LocalizationTests`, `PrivilegedExecutorTests`, `TransportTests`.
+- `scripts/build-app.sh` & `scripts/package-release.sh`: Build, bundle `chaka-daemon` and `ChakaServiceHelper`, sign, run native smoke tests, and package `.zip`/`.dmg` + LF `SHA256SUMS.txt`.
 
 ## Build, Test & Verification Commands
 
@@ -76,8 +78,9 @@ codesign --verify --deep --strict build/Chaka.app
 4. **Always rebuild/re-sign `Chaka.app` after `chaka-core` changes**: `build-app.sh` embeds the compiled `chaka-daemon` binary inside the `.app` bundle.
 5. **Reused daemon teardown on Quit**: Always send synchronous `core.shutdown` over IPC on Quit even when `Chaka.app` reconnected to an already-running daemon; otherwise system proxy / DNS can remain active.
 6. **Never touch `Bundle.module` inside a packaged `.app` bundle**: SwiftPM's generated `resource_bundle_accessor` varies across toolchains and can crash immediately at launch with `"could not load resource bundle"` if it never checks `Contents/Resources`. Copy tray PNGs directly into `Contents/Resources/`, resolve via `Bundle.main` (falling back to `Bundle(url:)` for nested `ChakaMacOS_ChakaMacOS.bundle`), and keep `Bundle.module` strictly for non-`.app` runs (`swift run` / unit tests). Always run the isolated `--smoke-test` launch check on native builds (CI runs an `x86_64` debug bundle on `macos-15-intel` before cross-compiling `arm64`).
+7. **Never use unbounded `/usr/bin/osascript` for privileged helper install/remove**: Out-of-process `osascript` can stall before surfacing `SecurityAgent` (especially under `.accessory` activation policy or during SwiftUI `.confirmationDialog` dismissal), locking `AppStore.isBusy = true` permanently. Elevate the dedicated `ChakaServiceHelper` binary in-process via `Security.framework` (`AuthorizationCopyRights` + `dlsym`-loaded `AuthorizationExecuteWithPrivileges`) with app activation, bounded timeouts, and `setgid(0)+setuid(0)` normalization (Apple TN2083) so `launchctl` always targets the `system` domain; never inherit `STDOUT_FILENO` into `launchctl` child processes.
 
 ## Current Status & Next Steps
 
-- **HEAD status**: `v0.1.2` patch release — fixes packaged `.app` startup crash by avoiding `Bundle.module` in `TrayIconLoader.swift`, ships tray PNGs directly in `Contents/Resources/`, adds side-effect-free `--smoke-test` startup verification in `build-app.sh` and CI, and bundles `chaka-core v0.1.2` (cross-OS update asset guard + background check platform persistence).
+- **HEAD status**: `v0.1.3` patch release — replaces brittle `/usr/bin/osascript` helper scripts with in-process `Security.framework` elevation targeting a dedicated `ChakaServiceHelper` CLI (`setgid(0)+setuid(0)` TN2083 normalization, atomic install, `launchctl enable`, bounded timeouts, non-blocking pipe drain, and hardened fallback), fixes duplicate `.confirmationDialog` / sheet-dismissal race in `NetworkSettingsTab`, adds busy spinners and localized auth errors, makes `.tun -> .systemProxy` best-effort before uninstall, and bundles `ChakaServiceHelper --self-test` in CI smoke tests (paired with `chaka-core v0.1.2`).
 - **Next steps**: Keep `ProtocolV1.swift`, `Localization.swift`, and `ChakaTheme.swift` aligned with `chaka-windows` and `chaka-core`; prepare shared SwiftUI views/tokens for `chaka-ios`.

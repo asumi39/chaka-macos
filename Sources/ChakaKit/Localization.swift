@@ -270,6 +270,12 @@ public struct L10n: Sendable {
         case installingUpdate
         case updateReadyToRestart
         case helperCoreLabel
+        case adminPromptInstallHelper
+        case adminPromptUninstallHelper
+        case adminAuthCanceled
+        case adminAuthDenied
+        case adminAuthTimedOut
+        case adminAuthUnavailable
 
         // Regions & protocol subtitles
         case regionUSDirect
@@ -538,6 +544,12 @@ public struct L10n: Sendable {
         .installingUpdate: "Preparing restart…",
         .updateReadyToRestart: "Version %@ is ready to install.",
         .helperCoreLabel: "Helper core %@",
+        .adminPromptInstallHelper: "Chaka needs administrator permission to install its network routing service.",
+        .adminPromptUninstallHelper: "Chaka needs administrator permission to remove its network routing service.",
+        .adminAuthCanceled: "Administrator authorization was canceled.",
+        .adminAuthDenied: "Administrator authorization was denied.",
+        .adminAuthTimedOut: "Administrator authorization timed out. Please try again.",
+        .adminAuthUnavailable: "Administrator prompt could not be displayed.",
 
         .regionUSDirect: "United States",
         .regionJPDirect: "Japan",
@@ -752,6 +764,12 @@ public struct L10n: Sendable {
         .installingUpdate: "正在准备重启…",
         .updateReadyToRestart: "版本 %@ 已准备就绪，重启即可完成更新。",
         .helperCoreLabel: "服务内核 %@",
+        .adminPromptInstallHelper: "Chaka 需要管理员权限以安装网络接管服务。",
+        .adminPromptUninstallHelper: "Chaka 需要管理员权限以移除网络接管服务。",
+        .adminAuthCanceled: "已取消管理员授权。",
+        .adminAuthDenied: "管理员授权被拒绝。",
+        .adminAuthTimedOut: "管理员授权超时，请重试。",
+        .adminAuthUnavailable: "无法显示管理员授权对话框。",
 
         .regionUSDirect: "美国",
         .regionJPDirect: "日本",
@@ -966,6 +984,12 @@ public struct L10n: Sendable {
         .installingUpdate: "正在準備重啟…",
         .updateReadyToRestart: "版本 %@ 已準備就緒，重啟即可完成更新。",
         .helperCoreLabel: "服務核心 %@",
+        .adminPromptInstallHelper: "Chaka 需要管理員權限以安裝網路接管服務。",
+        .adminPromptUninstallHelper: "Chaka 需要管理員權限以移除網路接管服務。",
+        .adminAuthCanceled: "已取消管理員授權。",
+        .adminAuthDenied: "管理員授權遭拒絕。",
+        .adminAuthTimedOut: "管理員授權逾時，請重試。",
+        .adminAuthUnavailable: "無法顯示管理員授權對話框。",
 
         .regionUSDirect: "美國",
         .regionJPDirect: "日本",

@@ -242,7 +242,7 @@ public final class AppStore {
         if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, !v.isEmpty {
             return v
         }
-        return "0.1.1"
+        return "0.1.3"
     }
 
     public var updateInfo: UpdateInfo? {
@@ -551,7 +551,10 @@ public final class AppStore {
                     }
                     self.isUpgradingHelper = true
                     defer { self.isUpgradingHelper = false }
-                    self.state = try await self.daemonManager.installPrivilegedService(transport: sockTransport)
+                    self.state = try await self.daemonManager.installPrivilegedService(
+                        transport: sockTransport,
+                        prompt: self.l10n.text(.adminPromptInstallHelper)
+                    )
                 }
                 self.state = try await self.transport.connect()
             }
@@ -609,7 +612,10 @@ public final class AppStore {
                 }
                 self.isUpgradingHelper = true
                 defer { self.isUpgradingHelper = false }
-                self.state = try await self.daemonManager.installPrivilegedService(transport: sockTransport)
+                self.state = try await self.daemonManager.installPrivilegedService(
+                    transport: sockTransport,
+                    prompt: self.l10n.text(.adminPromptInstallHelper)
+                )
             }
             self.state = try await self.transport.setMode(tunnelMode: tunnelMode)
         }
@@ -620,7 +626,10 @@ public final class AppStore {
             guard let sockTransport = self.transport as? DaemonSocketTransport else { return }
             self.isUpgradingHelper = true
             defer { self.isUpgradingHelper = false }
-            self.state = try await self.daemonManager.installPrivilegedService(transport: sockTransport)
+            self.state = try await self.daemonManager.installPrivilegedService(
+                transport: sockTransport,
+                prompt: self.l10n.text(.adminPromptInstallHelper)
+            )
         }
     }
 
@@ -631,12 +640,19 @@ public final class AppStore {
     public func uninstallTUNService() async {
         await runAction {
             guard let sockTransport = self.transport as? DaemonSocketTransport else { return }
+            self.isUpgradingHelper = true
+            defer { self.isUpgradingHelper = false }
             if self.state?.tunnelMode == .tun {
-                self.state = try await self.transport.setMode(tunnelMode: .systemProxy)
+                let quickTransport = DaemonSocketTransport(socketPath: sockTransport.socketPath, timeoutSeconds: 5)
+                if let switched = try? await quickTransport.setMode(tunnelMode: .systemProxy) {
+                    self.state = switched
+                }
             }
-            try await self.daemonManager.uninstallPrivilegedService(transport: sockTransport)
-            self.versionInfo = try await self.transport.version()
-            self.state = try await self.transport.fetchState()
+            self.state = try await self.daemonManager.uninstallPrivilegedService(
+                transport: sockTransport,
+                prompt: self.l10n.text(.adminPromptUninstallHelper)
+            )
+            self.versionInfo = try? await self.transport.version()
         }
     }
 
@@ -880,10 +896,29 @@ public final class AppStore {
         do {
             try await body()
             return true
+        } catch let err as RPCError {
+            self.errorMessage = localizedRPCErrorMessage(err)
+            self.retryAction = retry
+            return false
         } catch {
             self.errorMessage = error.localizedDescription
             self.retryAction = retry
             return false
+        }
+    }
+
+    private func localizedRPCErrorMessage(_ err: RPCError) -> String {
+        switch err.code {
+        case "auth_canceled":
+            return l10n.text(.adminAuthCanceled)
+        case "auth_denied":
+            return l10n.text(.adminAuthDenied)
+        case "auth_timeout":
+            return l10n.text(.adminAuthTimedOut)
+        case "auth_non_interactive":
+            return l10n.text(.adminAuthUnavailable)
+        default:
+            return err.localizedDescription
         }
     }
 }
