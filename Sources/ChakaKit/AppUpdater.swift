@@ -50,7 +50,7 @@ public enum AppUpdaterError: LocalizedError, Sendable {
 /// bundle/signature checks, and atomic in-place swap + relaunch on macOS.
 public final class AppUpdater: @unchecked Sendable {
     public static let shared = AppUpdater()
-    public static let expectedBundleID = "xyz.asumi.chaka"
+    public static var expectedBundleID: String { AppIdentity.bundleID }
 
     private let session: URLSession
 
@@ -307,7 +307,9 @@ public final class AppUpdater: @unchecked Sendable {
         archiveURL: URL,
         workDir: URL,
         destinationAppURL: URL,
-        verifyCodesign: Bool = true
+        verifyCodesign: Bool = true,
+        expectedBundleID: String = AppUpdater.expectedBundleID,
+        expectedTeamID: String? = AppIdentity.currentTeamIdentifier
     ) throws {
         let fm = FileManager.default
         let ext = archiveURL.pathExtension.lowercased()
@@ -340,12 +342,18 @@ public final class AppUpdater: @unchecked Sendable {
             throw AppUpdaterError.unsupportedArchive
         }
 
-        try validateAppBundle(at: sourceAppURL)
+        try validateAppBundle(at: sourceAppURL, expectedBundleID: expectedBundleID)
         _ = runProcess("/usr/bin/xattr", ["-dr", "com.apple.quarantine", sourceAppURL.path])
         if verifyCodesign {
             let cs = runProcess("/usr/bin/codesign", ["--verify", "--deep", "--strict", sourceAppURL.path])
             guard cs.status == 0 else {
                 throw AppUpdaterError.signatureInvalid(cs.stderr.isEmpty ? "codesign verification failed" : cs.stderr)
+            }
+            if let expectedTeam = expectedTeamID, !expectedTeam.isEmpty {
+                let actualTeam = AppIdentity.signingTeamIdentifier(for: sourceAppURL)
+                guard actualTeam == expectedTeam else {
+                    throw AppUpdaterError.signatureInvalid("Team identifier mismatch (expected \(expectedTeam), got \(actualTeam ?? "none")).")
+                }
             }
         }
 
@@ -364,7 +372,7 @@ public final class AppUpdater: @unchecked Sendable {
         return children.first { $0.pathExtension.lowercased() == "app" }
     }
 
-    private static func validateAppBundle(at appURL: URL) throws {
+    private static func validateAppBundle(at appURL: URL, expectedBundleID: String = AppUpdater.expectedBundleID) throws {
         let fm = FileManager.default
         let plistURL = appURL.appendingPathComponent("Contents/Info.plist")
         guard let data = try? Data(contentsOf: plistURL),

@@ -276,6 +276,11 @@ public struct L10n: Sendable {
         case adminAuthDenied
         case adminAuthTimedOut
         case adminAuthUnavailable
+        case helperApprovalRequiredBadge
+        case helperApprovalRequiredBanner
+        case openLoginItemsSettings
+        case helperApprovalNeededSubtitle
+        case helperMigrationPrompt
 
         // Regions & protocol subtitles
         case regionUSDirect
@@ -550,6 +555,11 @@ public struct L10n: Sendable {
         .adminAuthDenied: "Administrator authorization was denied.",
         .adminAuthTimedOut: "Administrator authorization timed out. Please try again.",
         .adminAuthUnavailable: "Administrator prompt could not be displayed.",
+        .helperApprovalRequiredBadge: "Approval needed",
+        .helperApprovalRequiredBanner: "Allow Chaka in System Settings → Login Items & Extensions to enable all-app routing.",
+        .openLoginItemsSettings: "Open Login Items",
+        .helperApprovalNeededSubtitle: "Approve the background item in System Settings to finish enabling TUN routing.",
+        .helperMigrationPrompt: "Chaka needs administrator permission once to migrate its legacy network routing service.",
 
         .regionUSDirect: "United States",
         .regionJPDirect: "Japan",
@@ -770,6 +780,11 @@ public struct L10n: Sendable {
         .adminAuthDenied: "管理员授权被拒绝。",
         .adminAuthTimedOut: "管理员授权超时，请重试。",
         .adminAuthUnavailable: "无法显示管理员授权对话框。",
+        .helperApprovalRequiredBadge: "等待批准",
+        .helperApprovalRequiredBanner: "请在系统设置 → 登录项与扩展中允许 Chaka，以启用全局应用接管。",
+        .openLoginItemsSettings: "打开登录项",
+        .helperApprovalNeededSubtitle: "请在系统设置中批准后台项目以完成启用全局接管。",
+        .helperMigrationPrompt: "Chaka 需要一次管理员权限以迁移旧版网络接管服务。",
 
         .regionUSDirect: "美国",
         .regionJPDirect: "日本",
@@ -990,6 +1005,11 @@ public struct L10n: Sendable {
         .adminAuthDenied: "管理員授權遭拒絕。",
         .adminAuthTimedOut: "管理員授權逾時，請重試。",
         .adminAuthUnavailable: "無法顯示管理員授權對話框。",
+        .helperApprovalRequiredBadge: "等待核准",
+        .helperApprovalRequiredBanner: "請在系統設定 → 登入項目與延伸功能中允許 Chaka，以啟用全域應用接管。",
+        .openLoginItemsSettings: "開啟登入項目",
+        .helperApprovalNeededSubtitle: "請在系統設定中核准背景項目以完成啟用全域接管。",
+        .helperMigrationPrompt: "Chaka 需要一次管理員權限以遷移舊版網路接管服務。",
 
         .regionUSDirect: "美國",
         .regionJPDirect: "日本",

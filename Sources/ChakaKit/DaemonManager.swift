@@ -1,15 +1,19 @@
 import CryptoKit
 import Darwin
 import Foundation
+import ServiceManagement
 
 /// Standard macOS runtime paths for Chaka (keeps socket path safely under AF_UNIX limit).
 public enum DaemonPaths {
     public static let kernelHelperSocketPath = "/var/run/chaka-kernel.sock"
     public static let kernelHelperBinaryPath = "/Library/Application Support/Chaka/chaka-kernel-helper"
-    public static let kernelHelperLabel = "xyz.asumi.chaka.kernel"
+    public static var kernelHelperLabel: String { AppIdentity.kernelHelperLabel }
+    public static var kernelHelperPlistName: String { AppIdentity.kernelHelperPlistName }
     public static let kernelHelperPlist = "/Library/LaunchDaemons/xyz.asumi.chaka.kernel.plist"
 
-    // Legacy monolithic root daemon paths (detected and migrated cleanly on upgrade).
+    // Legacy system LaunchDaemon paths (detected and migrated cleanly on upgrade).
+    public static let legacyKernelHelperLabel = "xyz.asumi.chaka.kernel"
+    public static let legacyKernelHelperPlist = "/Library/LaunchDaemons/xyz.asumi.chaka.kernel.plist"
     public static let legacySocketPath = "/var/run/chaka.sock"
     public static let legacyBinaryPath = "/Library/Application Support/Chaka/chaka-daemon"
     public static let legacyLabel = "xyz.asumi.chaka.daemon"
@@ -206,13 +210,139 @@ public final class DaemonManager: @unchecked Sendable {
         return nil
     }
 
-    /// Installs or upgrades the minimal root `chaka-kernel-helper` LaunchDaemon
-    /// and removes any legacy monolithic `xyz.asumi.chaka.daemon` installation.
-    /// Keeps the user-space control plane running uninterrupted.
+    /// Outcome of installing or refreshing the privileged TUN kernel helper.
+    public struct ServiceInstallOutcome: Sendable {
+        public let snapshot: StateSnapshot?
+        public let requiresApproval: Bool
+
+        public init(snapshot: StateSnapshot?, requiresApproval: Bool) {
+            self.snapshot = snapshot
+            self.requiresApproval = requiresApproval
+        }
+    }
+
+    public func preferredKernelHelperBackend() -> KernelHelperBackend {
+        let hasPlist = FileManager.default.fileExists(atPath: AppIdentity.bundledKernelHelperPlistURL().path)
+        let forceSM = ProcessInfo.processInfo.environment["CHAKA_FORCE_SMAPPSERVICE"] == "1"
+        return AppIdentity.selectKernelHelperBackend(
+            isDeveloperSigned: AppIdentity.isDeveloperSigned,
+            hasBundledPlist: hasPlist,
+            forceSMAppService: forceSM
+        )
+    }
+
+    public func hasLegacyLaunchDaemonsOnDisk() -> Bool {
+        let fm = FileManager.default
+        return fm.fileExists(atPath: DaemonPaths.legacyKernelHelperPlist)
+            || fm.fileExists(atPath: DaemonPaths.legacyPlist)
+    }
+
+    public func smAppServiceStatus() -> SMAppService.Status? {
+        guard preferredKernelHelperBackend() == .smAppService else {
+            return nil
+        }
+        return SMAppService.daemon(plistName: AppIdentity.kernelHelperPlistName).status
+    }
+
+    public func openSystemSettingsLoginItems() {
+        SMAppService.openSystemSettingsLoginItems()
+    }
+
+    public static func isSMAppServiceApprovalError(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == "SMAppServiceErrorDomain" && nsError.code == 1 {
+            return true
+        }
+        let desc = nsError.localizedDescription.lowercased()
+        return desc.contains("operation not permitted")
+            || desc.contains("requires approval")
+            || desc.contains("login items")
+    }
+
+    /// Installs or upgrades the minimal root `chaka-kernel-helper` daemon.
+    /// Uses Apple's modern `SMAppService.daemon` on Developer ID signed bundles
+    /// (migrating away any legacy `/Library/LaunchDaemons/*` plists automatically),
+    /// and retains `ChakaServiceHelper` fallback strictly for ad-hoc/unsigned dev runs.
     public func installPrivilegedService(
         transport: DaemonSocketTransport,
-        prompt: String? = nil
-    ) async throws -> StateSnapshot {
+        prompt: String? = nil,
+        migrationPrompt: String? = nil
+    ) async throws -> ServiceInstallOutcome {
+        if preferredKernelHelperBackend() == .smAppService {
+            if hasLegacyLaunchDaemonsOnDisk() {
+                if let helperTool = findServiceHelperBinary() {
+                    let removePrompt = migrationPrompt ?? prompt ?? "Chaka needs administrator permission to migrate its network routing service."
+                    try await PrivilegedExecutor.runPrivilegedTool(
+                        toolPath: helperTool.path,
+                        arguments: [
+                            "uninstall",
+                            "--uid", String(Darwin.getuid()),
+                            "--data-dir", DaemonPaths.dataDir,
+                        ],
+                        prompt: removePrompt
+                    )
+                }
+            }
+
+            let service = SMAppService.daemon(plistName: AppIdentity.kernelHelperPlistName)
+            if service.status == .enabled {
+                if let cur = try? await transport.fetchState(),
+                   (cur.helper?.needsUpgrade == true) || !cur.isTunPrivileged {
+                    try? await service.unregister()
+                    try? await Task.sleep(for: .milliseconds(300))
+                }
+            }
+
+            do {
+                try service.register()
+            } catch {
+                if service.status == .requiresApproval || Self.isSMAppServiceApprovalError(error) {
+                    await MainActor.run {
+                        SMAppService.openSystemSettingsLoginItems()
+                    }
+                    return ServiceInstallOutcome(
+                        snapshot: try? await transport.fetchState(),
+                        requiresApproval: true
+                    )
+                }
+                throw error
+            }
+
+            if service.status == .requiresApproval {
+                await MainActor.run {
+                    SMAppService.openSystemSettingsLoginItems()
+                }
+                return ServiceInstallOutcome(
+                    snapshot: try? await transport.fetchState(),
+                    requiresApproval: true
+                )
+            }
+
+            // Poll comfortably past HybridKernel's 2s helper status cache TTL.
+            for _ in 0..<45 {
+                if service.status == .requiresApproval {
+                    return ServiceInstallOutcome(
+                        snapshot: try? await transport.fetchState(),
+                        requiresApproval: true
+                    )
+                }
+                if let snap = try? await transport.fetchState(),
+                   snap.helper?.status == .ready,
+                   snap.isTunPrivileged {
+                    return ServiceInstallOutcome(snapshot: snap, requiresApproval: false)
+                }
+                try await Task.sleep(for: .milliseconds(150))
+            }
+            if let snap = try? await transport.fetchState(), snap.isTunPrivileged {
+                return ServiceInstallOutcome(snapshot: snap, requiresApproval: false)
+            }
+            throw RPCError(
+                code: "tun_service_timeout",
+                message: "TUN kernel helper started but socket \(DaemonPaths.kernelHelperSocketPath) did not respond"
+            )
+        }
+
+        // Legacy fallback for ad-hoc/unsigned development builds without SMAppService signing.
         guard let binary = findDaemonBinary() else {
             throw RPCError(code: "daemon_missing", message: "Cannot find chaka-daemon binary to install TUN kernel helper.")
         }
@@ -257,12 +387,12 @@ public final class DaemonManager: @unchecked Sendable {
             if let snap = try? await transport.fetchState(),
                snap.helper?.status == .ready,
                snap.isTunPrivileged {
-                return snap
+                return ServiceInstallOutcome(snapshot: snap, requiresApproval: false)
             }
             try await Task.sleep(for: .milliseconds(150))
         }
         if let snap = try? await transport.fetchState(), snap.isTunPrivileged {
-            return snap
+            return ServiceInstallOutcome(snapshot: snap, requiresApproval: false)
         }
         throw RPCError(
             code: "tun_service_timeout",
@@ -270,29 +400,56 @@ public final class DaemonManager: @unchecked Sendable {
         )
     }
 
-    /// Removes both the decoupled kernel helper and any legacy monolithic LaunchDaemon.
+    /// Removes both the decoupled kernel helper (`SMAppService` when active)
+    /// and any legacy monolithic or pre-`SMAppService` LaunchDaemons on disk.
     @discardableResult
     public func uninstallPrivilegedService(
         transport: DaemonSocketTransport,
         prompt: String? = nil
     ) async throws -> StateSnapshot {
-        guard let helperTool = findServiceHelperBinary() else {
-            throw RPCError(
-                code: "helper_installer_missing",
-                message: "Cannot find ChakaServiceHelper binary in app bundle. Rebuild via scripts/build-app.sh."
+        if preferredKernelHelperBackend() == .smAppService {
+            let service = SMAppService.daemon(plistName: AppIdentity.kernelHelperPlistName)
+            do {
+                try await service.unregister()
+            } catch {
+                // Treat already-unregistered or missing services as cleanly removed.
+                let status = service.status
+                if status != .notRegistered && status != .notFound {
+                    throw error
+                }
+            }
+
+            if hasLegacyLaunchDaemonsOnDisk(), let helperTool = findServiceHelperBinary() {
+                let authPrompt = prompt ?? "Chaka needs administrator permission to remove its network routing service."
+                try await PrivilegedExecutor.runPrivilegedTool(
+                    toolPath: helperTool.path,
+                    arguments: [
+                        "uninstall",
+                        "--uid", String(Darwin.getuid()),
+                        "--data-dir", DaemonPaths.dataDir,
+                    ],
+                    prompt: authPrompt
+                )
+            }
+        } else {
+            guard let helperTool = findServiceHelperBinary() else {
+                throw RPCError(
+                    code: "helper_installer_missing",
+                    message: "Cannot find ChakaServiceHelper binary in app bundle. Rebuild via scripts/build-app.sh."
+                )
+            }
+
+            let authPrompt = prompt ?? "Chaka needs administrator permission to remove its network routing service."
+            try await PrivilegedExecutor.runPrivilegedTool(
+                toolPath: helperTool.path,
+                arguments: [
+                    "uninstall",
+                    "--uid", String(Darwin.getuid()),
+                    "--data-dir", DaemonPaths.dataDir,
+                ],
+                prompt: authPrompt
             )
         }
-
-        let authPrompt = prompt ?? "Chaka needs administrator permission to remove its network routing service."
-        try await PrivilegedExecutor.runPrivilegedTool(
-            toolPath: helperTool.path,
-            arguments: [
-                "uninstall",
-                "--uid", String(Darwin.getuid()),
-                "--data-dir", DaemonPaths.dataDir,
-            ],
-            prompt: authPrompt
-        )
 
         _ = try await ensureRunning(transport: transport, stub: false)
 

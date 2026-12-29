@@ -8,8 +8,8 @@
 
 | Repository | Visibility | Stack | Status |
 | --- | --- | --- | --- |
-| `asumi39/chaka-core` | Public (MIT) | Go 1.24 · `mihomo v1.19.36` · `sing-tun@v0.4.30` | **Production · `v0.1.2`** |
-| `asumi39/chaka-macos` | Public (MIT) | SwiftPM · SwiftUI · AppKit · WKWebView | **Production · `v0.1.3`** |
+| `asumi39/chaka-core` | Public (MIT) | Go 1.24 · `mihomo v1.19.36` · `sing-tun@v0.4.30` | **Production · `v0.1.3`** |
+| `asumi39/chaka-macos` | Public (MIT) | SwiftPM · SwiftUI · AppKit · WKWebView | **Production · `v0.1.4` (`main`)** |
 | `asumi39/chaka-windows` | Public (MIT) | .NET 8 · WinUI 3 (`ARM64` + `x64`) · WebView2 · Inno Setup 6 | **Preview · `v0.1.1`** |
 | `asumi39/chaka-linux` | Public (MIT) | Rust · GTK4 / Libadwaita · systemd | Scaffold |
 | `asumi39/chaka-android` | Public (MIT) | Kotlin · Jetpack Compose · VpnService | **Preview · `v0.1.0`** |
@@ -82,5 +82,5 @@ codesign --verify --deep --strict build/Chaka.app
 
 ## Current Status & Next Steps
 
-- **HEAD status**: `v0.1.3` patch release — replaces brittle `/usr/bin/osascript` helper scripts with in-process `Security.framework` elevation targeting a dedicated `ChakaServiceHelper` CLI (`setgid(0)+setuid(0)` TN2083 normalization, atomic install, `launchctl enable`, bounded timeouts, non-blocking pipe drain, and hardened fallback), fixes duplicate `.confirmationDialog` / sheet-dismissal race in `NetworkSettingsTab`, adds busy spinners and localized auth errors, makes `.tun -> .systemProxy` best-effort before uninstall, and bundles `ChakaServiceHelper --self-test` in CI smoke tests (paired with `chaka-core v0.1.2`).
-- **Next steps**: Keep `ProtocolV1.swift`, `Localization.swift`, and `ChakaTheme.swift` aligned with `chaka-windows` and `chaka-core`; prepare shared SwiftUI views/tokens for `chaka-ios`.
+- **HEAD status**: `0.1.4` on `main` (paired with `chaka-core v0.1.3`) — adds dynamic `AppIdentity` bundle/Team ID resolution (zero hardcoded private prefixes), modern `SMAppService.daemon` bundled LaunchDaemon registration (`Contents/Library/LaunchDaemons/*.kernel.plist`) with Login Items approval UX and legacy plist migration, inside-out Developer ID + Hardened Runtime signing, Apple `notarytool` submission + stapling + `spctl` checks in `scripts/build-app.sh` / `scripts/package-release.sh` / `.github/workflows/ci.yml` (gracefully falling back to ad-hoc when signing secrets are absent), and `.env.signing.local.example`.
+- **Next steps**: Configure Developer ID + ASC API Key + custom `CHAKA_BUNDLE_ID` secrets in GitHub Actions, then tag `v0.1.4` to publish the first notarized build. Keep `ProtocolV1.swift`, `Localization.swift`, and `ChakaTheme.swift` aligned with `chaka-windows` and `chaka-core`.

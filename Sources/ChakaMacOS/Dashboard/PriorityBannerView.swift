@@ -19,6 +19,15 @@ struct PriorityBannerView: View {
                 actionIsPrimary: true,
                 onAction: { store.installOrApplyAppUpdate() }
             )
+        } else if store.helperApprovalRequired {
+            ChakaInlineBanner(
+                systemImage: "lock.shield.fill",
+                accent: ChakaTheme.warning,
+                message: l10n.text(.helperApprovalRequiredBanner),
+                actionTitle: l10n.text(.openLoginItemsSettings),
+                actionIsPrimary: true,
+                onAction: { store.openLoginItemsSettings() }
+            )
         } else if store.helperNeedsUpgrade, let helper = store.helperInfo {
             ChakaInlineBanner(
                 systemImage: "wrench.and.screwdriver.fill",

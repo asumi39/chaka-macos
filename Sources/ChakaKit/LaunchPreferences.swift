@@ -5,7 +5,8 @@ import Foundation
 public enum LaunchPreferences {
     public static let launchAtLoginKey = "chaka.launchAtLogin"
     public static let silentLaunchKey = "chaka.silentLaunch"
-    public static let launchAgentLabel = "xyz.asumi.chaka.login"
+    public static var launchAgentLabel: String { AppIdentity.launchAgentLabel }
+    public static let legacyLaunchAgentLabel = "xyz.asumi.chaka.login"
 
     public static func boolValue(forKey key: String, defaults: UserDefaults = .standard, defaultValue: Bool = false) -> Bool {
         if defaults.object(forKey: key) == nil {
@@ -99,6 +100,12 @@ public final class LaunchAgentManager: @unchecked Sendable {
     @discardableResult
     public func syncLaunchAgent(enabled: Bool, bundlePath: String?) throws -> Bool {
         let fm = FileManager.default
+        if LaunchPreferences.launchAgentLabel != LaunchPreferences.legacyLaunchAgentLabel {
+            let legacyURL = agentsDir.appendingPathComponent("\(LaunchPreferences.legacyLaunchAgentLabel).plist")
+            if fm.fileExists(atPath: legacyURL.path) {
+                try? fm.removeItem(at: legacyURL)
+            }
+        }
         if !enabled {
             if fm.fileExists(atPath: plistURL.path) {
                 try fm.removeItem(at: plistURL)

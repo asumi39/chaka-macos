@@ -32,16 +32,37 @@ struct NetworkSettingsTab: View {
                                 .font(ChakaFont.metaStrong)
                                 .foregroundStyle(ChakaTheme.porcelain)
                             StatusPill(
-                                text: helperStatusLabel(helper, fallbackPrivileged: isTUNPrivileged),
-                                tint: helperStatusTint(helper, fallbackPrivileged: isTUNPrivileged)
+                                text: store.helperApprovalRequired
+                                    ? l10n.text(.helperApprovalRequiredBadge)
+                                    : helperStatusLabel(helper, fallbackPrivileged: isTUNPrivileged),
+                                tint: store.helperApprovalRequired
+                                    ? ChakaTheme.warning
+                                    : helperStatusTint(helper, fallbackPrivileged: isTUNPrivileged)
                             )
                         }
-                        Text(helperSubtitle(helper, fallbackPrivileged: isTUNPrivileged))
+                        Text(store.helperApprovalRequired
+                             ? l10n.text(.helperApprovalNeededSubtitle)
+                             : helperSubtitle(helper, fallbackPrivileged: isTUNPrivileged))
                             .font(ChakaFont.caption)
                             .foregroundStyle(ChakaTheme.faint)
                     }
                     Spacer()
-                    if helperNeedsUpgrade {
+                    if store.helperApprovalRequired {
+                        HStack(spacing: 8) {
+                            Button(l10n.text(.openLoginItemsSettings)) {
+                                store.openLoginItemsSettings()
+                            }
+                            .buttonStyle(ChakaPrimaryButtonStyle(compact: true))
+                            .disabled(store.isBusy || store.isUpgradingHelper)
+
+                            Button(l10n.text(.removeEllipsis), role: .destructive) {
+                                confirmRemoveTUN = true
+                            }
+                            .buttonStyle(ChakaDestructiveTextButtonStyle())
+                            .font(ChakaFont.metaStrong)
+                            .disabled(store.isBusy || store.isUpgradingHelper)
+                        }
+                    } else if helperNeedsUpgrade {
                         HStack(spacing: 8) {
                             Button {
                                 Task { await store.upgradeTUNService() }

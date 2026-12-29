@@ -12,8 +12,31 @@ CORE_DIR="$(cd "$REPO_DIR/../chaka-core" && pwd)"
 APP_DIR="$REPO_DIR/build/Chaka.app"
 CONTENTS="$APP_DIR/Contents"
 
-VERSION="${CHAKA_VERSION:-0.1.3}"
-BUILD_NUMBER="${CHAKA_BUILD_NUMBER:-4}"
+# Load local signing overrides without overwriting explicitly exported env vars.
+if [[ -f "$REPO_DIR/.env.signing.local" ]]; then
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    key="${line%%=*}"
+    val="${line#*=}"
+    key="${key%"${key##*[![:space:]]}"}"
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+    if [[ "$val" =~ ^\"(.*)\"$ ]]; then
+      val="${BASH_REMATCH[1]}"
+    elif [[ "$val" =~ ^\'(.*)\'$ ]]; then
+      val="${BASH_REMATCH[1]}"
+    fi
+    if [[ "$key" =~ ^[A-Z_][A-Z0-9_]*$ ]] && [[ -z "${!key+x}" ]]; then
+      export "$key=$val"
+    fi
+  done < "$REPO_DIR/.env.signing.local"
+fi
+
+VERSION="${CHAKA_VERSION:-0.1.4}"
+BUILD_NUMBER="${CHAKA_BUILD_NUMBER:-5}"
+BUNDLE_ID="${CHAKA_BUNDLE_ID:-xyz.asumi.chaka}"
+SIGN_IDENTITY="${APPLE_SIGN_IDENTITY:-}"
 ARCH="${CHAKA_ARCH:-$(uname -m)}"
 case "$ARCH" in
   arm64)  GO_ARCH="arm64" ;;
@@ -40,7 +63,7 @@ fi
 
 echo "==> Assembling $APP_DIR..."
 rm -rf "$APP_DIR"
-mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
+mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources" "$CONTENTS/Library/LaunchDaemons"
 
 cp "$BIN_DIR/ChakaMacOS" "$CONTENTS/MacOS/ChakaMacOS"
 cp "$BIN_DIR/ChakaServiceHelper" "$CONTENTS/MacOS/ChakaServiceHelper"
@@ -62,6 +85,38 @@ for icon in tray-off@2x.png tray-proxy@2x.png tray-proxy_tailnet@2x.png; do
   fi
 done
 
+HELPER_PLIST_PATH="$CONTENTS/Library/LaunchDaemons/${BUNDLE_ID}.kernel.plist"
+cat > "$HELPER_PLIST_PATH" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>${BUNDLE_ID}.kernel</string>
+    <key>BundleProgram</key>
+    <string>Contents/MacOS/chaka-daemon</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>chaka-daemon</string>
+        <string>--kernel-helper</string>
+        <string>--socket</string>
+        <string>/var/run/chaka-kernel.sock</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ProcessType</key>
+    <string>Interactive</string>
+    <key>StandardOutPath</key>
+    <string>/var/log/chaka-kernel-helper.log</string>
+    <key>StandardErrorPath</key>
+    <string>/var/log/chaka-kernel-helper.log</string>
+</dict>
+</plist>
+PLIST
+plutil -lint "$HELPER_PLIST_PATH" >/dev/null
+
 cat > "$CONTENTS/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -72,7 +127,7 @@ cat > "$CONTENTS/Info.plist" <<PLIST
     <key>CFBundleDisplayName</key>
     <string>Chaka</string>
     <key>CFBundleIdentifier</key>
-    <string>xyz.asumi.chaka</string>
+    <string>${BUNDLE_ID}</string>
     <key>CFBundleVersion</key>
     <string>${BUILD_NUMBER}</string>
     <key>CFBundleShortVersionString</key>
@@ -99,7 +154,7 @@ cat > "$CONTENTS/Info.plist" <<PLIST
     <array>
         <dict>
             <key>CFBundleURLName</key>
-            <string>xyz.asumi.chaka.auth</string>
+            <string>${BUNDLE_ID}.auth</string>
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>chaka</string>
@@ -111,8 +166,16 @@ cat > "$CONTENTS/Info.plist" <<PLIST
 </plist>
 PLIST
 
-echo "==> Ad-hoc signing $APP_DIR..."
-codesign --force --deep --sign - "$APP_DIR"
+if [[ -n "$SIGN_IDENTITY" ]]; then
+  echo "==> Signing $APP_DIR inside-out with Developer ID + Hardened Runtime..."
+  codesign --force --options runtime --timestamp --identifier "${BUNDLE_ID}.daemon" --sign "$SIGN_IDENTITY" "$CONTENTS/MacOS/chaka-daemon"
+  codesign --force --options runtime --timestamp --identifier "${BUNDLE_ID}.service-helper" --sign "$SIGN_IDENTITY" "$CONTENTS/MacOS/ChakaServiceHelper"
+  codesign --force --options runtime --timestamp --identifier "${BUNDLE_ID}" --sign "$SIGN_IDENTITY" "$APP_DIR"
+  codesign --verify --deep --strict --verbose=2 "$APP_DIR"
+else
+  echo "==> Ad-hoc signing $APP_DIR..."
+  codesign --force --deep --sign - "$APP_DIR"
+fi
 
 HOST_ARCH="$(uname -m)"
 if [[ "${CHAKA_SKIP_SMOKE_TEST:-0}" == "1" ]]; then

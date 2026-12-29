@@ -28,6 +28,7 @@ public final class AppStore {
     public var isTestingDelays = false
     public var isCheckingUpdate = false
     public var isUpgradingHelper = false
+    public var helperApprovalRequired = false
     public var updateError: String?
     public var appUpdatePhase: AppUpdatePhase = .idle
     private var autoStagedVersion: String?
@@ -74,9 +75,13 @@ public final class AppStore {
     private let launchAgentManager: LaunchAgentManager
     private let bundlePath: String?
     private var suppressStartupDefaultsPersistence = false
+    private var pendingTUNAfterApproval = false
+    private var pendingConnectAfterApproval = false
+    private var didAutoRefreshSMHelper = false
     private var pollTask: Task<Void, Never>?
     private var consecutivePollFailures = 0
     private var wakeObserver: NSObjectProtocol?
+    private var activeAppObserver: NSObjectProtocol?
     private var pathMonitor: NWPathMonitor?
     private var didReceiveInitialPath = false
     private var lastPhysicalPathFingerprint: String?
@@ -242,7 +247,11 @@ public final class AppStore {
         if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, !v.isEmpty {
             return v
         }
-        return "0.1.3"
+        return "0.1.4"
+    }
+
+    public func openLoginItemsSettings() {
+        daemonManager.openSystemSettingsLoginItems()
     }
 
     public var updateInfo: UpdateInfo? {
@@ -370,6 +379,30 @@ public final class AppStore {
             self.versionInfo = info
             self.state = try await transport.fetchState()
             reconcileStartupPreferences(forBoundAccount: self.state?.account.bound ?? false)
+            await syncHelperApprovalState()
+            if daemonManager.preferredKernelHelperBackend() == .smAppService,
+               daemonManager.smAppServiceStatus() == .enabled,
+               !daemonManager.hasLegacyLaunchDaemonsOnDisk(),
+               state?.helper?.status == .outdated,
+               !didAutoRefreshSMHelper,
+               let sockTransport = transport as? DaemonSocketTransport {
+                didAutoRefreshSMHelper = true
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.isUpgradingHelper = true
+                    defer { self.isUpgradingHelper = false }
+                    if let outcome = try? await self.daemonManager.installPrivilegedService(
+                        transport: sockTransport,
+                        prompt: self.l10n.text(.adminPromptInstallHelper),
+                        migrationPrompt: self.l10n.text(.helperMigrationPrompt)
+                    ) {
+                        if let snap = outcome.snapshot {
+                            self.state = snap
+                        }
+                        self.helperApprovalRequired = outcome.requiresApproval
+                    }
+                }
+            }
             self.consecutivePollFailures = 0
             self.bootstrapPhase = .ready
             startPolling()
@@ -403,7 +436,8 @@ public final class AppStore {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
-                let interval: Duration = (self?.hasPendingTailnetAuth ?? false) ? .milliseconds(1500) : .seconds(5)
+                let fast = (self?.hasPendingTailnetAuth ?? false) || (self?.helperApprovalRequired ?? false)
+                let interval: Duration = fast ? .milliseconds(1500) : .seconds(5)
                 do {
                     try await Task.sleep(for: interval)
                 } catch {
@@ -424,6 +458,17 @@ public final class AppStore {
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     self?.scheduleReconcile()
+                }
+            }
+        }
+        if activeAppObserver == nil {
+            activeAppObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didBecomeActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    await self?.refreshHelperApprovalAndState()
                 }
             }
         }
@@ -449,7 +494,7 @@ public final class AppStore {
                     }
                 }
             }
-            monitor.start(queue: DispatchQueue(label: "xyz.asumi.chaka.netpath"))
+            monitor.start(queue: DispatchQueue(label: "\(AppIdentity.bundleID).netpath"))
             pathMonitor = monitor
         }
     }
@@ -473,10 +518,46 @@ public final class AppStore {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
             self.wakeObserver = nil
         }
+        if let activeAppObserver {
+            NotificationCenter.default.removeObserver(activeAppObserver)
+            self.activeAppObserver = nil
+        }
         pathMonitor?.cancel()
         pathMonitor = nil
         didReceiveInitialPath = false
         lastPhysicalPathFingerprint = nil
+    }
+
+    private func refreshHelperApprovalAndState() async {
+        await refreshStateSilently()
+        await syncHelperApprovalState()
+    }
+
+    private func syncHelperApprovalState() async {
+        guard let status = daemonManager.smAppServiceStatus() else {
+            helperApprovalRequired = false
+            return
+        }
+        let wasAwaiting = helperApprovalRequired
+        let needsApproval = (status == .requiresApproval)
+        helperApprovalRequired = needsApproval
+
+        if wasAwaiting && status == .enabled && (state?.isTunPrivileged == true) {
+            let shouldSetTUN = pendingTUNAfterApproval
+            let shouldConnect = pendingConnectAfterApproval
+            pendingTUNAfterApproval = false
+            pendingConnectAfterApproval = false
+            if shouldSetTUN {
+                if let snap = try? await transport.setMode(tunnelMode: .tun) {
+                    self.state = snap
+                }
+            }
+            if shouldConnect && !(state?.connected ?? false) {
+                if let snap = try? await transport.connect() {
+                    self.state = snap
+                }
+            }
+        }
     }
 
     private func scheduleReconcile() {
@@ -513,6 +594,7 @@ public final class AppStore {
             let snap = try await transport.fetchState()
             consecutivePollFailures = 0
             if let current = self.state, current.isSemanticallyEqual(to: snap) {
+                await syncHelperApprovalState()
                 return
             }
             let wasBound = self.isBound
@@ -520,6 +602,7 @@ public final class AppStore {
             if !wasBound && snap.account.bound {
                 applyPostSignInStartupDefaultsIfNeeded()
             }
+            await syncHelperApprovalState()
         } catch {
             consecutivePollFailures += 1
             if consecutivePollFailures >= 2 {
@@ -534,6 +617,7 @@ public final class AppStore {
                         if !wasBound && snap.account.bound {
                             applyPostSignInStartupDefaultsIfNeeded()
                         }
+                        await syncHelperApprovalState()
                     }
                 }
             }
@@ -551,10 +635,20 @@ public final class AppStore {
                     }
                     self.isUpgradingHelper = true
                     defer { self.isUpgradingHelper = false }
-                    self.state = try await self.daemonManager.installPrivilegedService(
+                    let outcome = try await self.daemonManager.installPrivilegedService(
                         transport: sockTransport,
-                        prompt: self.l10n.text(.adminPromptInstallHelper)
+                        prompt: self.l10n.text(.adminPromptInstallHelper),
+                        migrationPrompt: self.l10n.text(.helperMigrationPrompt)
                     )
+                    if let snap = outcome.snapshot {
+                        self.state = snap
+                    }
+                    if outcome.requiresApproval {
+                        self.helperApprovalRequired = true
+                        self.pendingConnectAfterApproval = true
+                        return
+                    }
+                    self.helperApprovalRequired = false
                 }
                 self.state = try await self.transport.connect()
             }
@@ -612,10 +706,20 @@ public final class AppStore {
                 }
                 self.isUpgradingHelper = true
                 defer { self.isUpgradingHelper = false }
-                self.state = try await self.daemonManager.installPrivilegedService(
+                let outcome = try await self.daemonManager.installPrivilegedService(
                     transport: sockTransport,
-                    prompt: self.l10n.text(.adminPromptInstallHelper)
+                    prompt: self.l10n.text(.adminPromptInstallHelper),
+                    migrationPrompt: self.l10n.text(.helperMigrationPrompt)
                 )
+                if let snap = outcome.snapshot {
+                    self.state = snap
+                }
+                if outcome.requiresApproval {
+                    self.helperApprovalRequired = true
+                    self.pendingTUNAfterApproval = true
+                    return
+                }
+                self.helperApprovalRequired = false
             }
             self.state = try await self.transport.setMode(tunnelMode: tunnelMode)
         }
@@ -626,10 +730,19 @@ public final class AppStore {
             guard let sockTransport = self.transport as? DaemonSocketTransport else { return }
             self.isUpgradingHelper = true
             defer { self.isUpgradingHelper = false }
-            self.state = try await self.daemonManager.installPrivilegedService(
+            let outcome = try await self.daemonManager.installPrivilegedService(
                 transport: sockTransport,
-                prompt: self.l10n.text(.adminPromptInstallHelper)
+                prompt: self.l10n.text(.adminPromptInstallHelper),
+                migrationPrompt: self.l10n.text(.helperMigrationPrompt)
             )
+            if let snap = outcome.snapshot {
+                self.state = snap
+            }
+            self.helperApprovalRequired = outcome.requiresApproval
+            if !outcome.requiresApproval {
+                self.pendingTUNAfterApproval = false
+                self.pendingConnectAfterApproval = false
+            }
         }
     }
 
@@ -642,6 +755,8 @@ public final class AppStore {
             guard let sockTransport = self.transport as? DaemonSocketTransport else { return }
             self.isUpgradingHelper = true
             defer { self.isUpgradingHelper = false }
+            self.pendingTUNAfterApproval = false
+            self.pendingConnectAfterApproval = false
             if self.state?.tunnelMode == .tun {
                 let quickTransport = DaemonSocketTransport(socketPath: sockTransport.socketPath, timeoutSeconds: 5)
                 if let switched = try? await quickTransport.setMode(tunnelMode: .systemProxy) {
@@ -652,6 +767,7 @@ public final class AppStore {
                 transport: sockTransport,
                 prompt: self.l10n.text(.adminPromptUninstallHelper)
             )
+            self.helperApprovalRequired = false
             self.versionInfo = try? await self.transport.version()
         }
     }

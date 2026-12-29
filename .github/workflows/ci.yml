@@ -12,7 +12,7 @@ on:
         default: ''
         type: string
       tag:
-        description: 'Release tag to publish when using publish_from_run_id (e.g. v0.1.0)'
+        description: 'Release tag to publish when using publish_from_run_id (e.g. v0.1.4)'
         required: false
         default: ''
         type: string
@@ -21,8 +21,8 @@ permissions:
   contents: read
 
 env:
-  CHAKA_VERSION: "0.1.3"
-  CHAKA_BUILD_NUMBER: "4"
+  CHAKA_VERSION: "0.1.4"
+  CHAKA_BUILD_NUMBER: "5"
   CHAKA_ARCH: "arm64"
 
 jobs:
@@ -69,23 +69,86 @@ jobs:
 
       - name: Native startup smoke test (x86_64 debug bundle)
         working-directory: chaka-macos
+        env:
+          CHAKA_BUNDLE_ID: ${{ secrets.CHAKA_BUNDLE_ID || 'xyz.asumi.chaka' }}
+          APPLE_SIGN_IDENTITY: ""
+          CHAKA_SKIP_NOTARIZATION: "1"
         run: |
           set -euo pipefail
+          chmod +x scripts/build-app.sh scripts/package-release.sh
           CHAKA_ARCH="$(uname -m)" ./scripts/build-app.sh
           rm -rf build/Chaka.app
 
+      - name: Import Apple Developer ID signing and notarization credentials (optional)
+        env:
+          CERT_P12_B64: ${{ secrets.APPLE_DEVELOPER_ID_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERT_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_KEYCHAIN_PASSWORD }}
+          API_KEY_P8_B64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${CERT_P12_B64}" ]]; then
+            echo "No Developer ID certificate secret configured; building ad-hoc signed bundle."
+            exit 0
+          fi
+          KEYCHAIN_PATH="$RUNNER_TEMP/chaka-signing.keychain-db"
+          CERT_PATH="$RUNNER_TEMP/chaka-dev-id.p12"
+          KC_PW="${KEYCHAIN_PASSWORD:-$(openssl rand -hex 24)}"
+          printf '%s' "$CERT_P12_B64" | base64 --decode > "$CERT_PATH"
+          chmod 600 "$CERT_PATH"
+
+          security create-keychain -p "$KC_PW" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KC_PW" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "${CERT_PASSWORD}" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PW" "$KEYCHAIN_PATH"
+          rm -f "$CERT_PATH"
+
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | awk -F'"' '/Developer ID Application:/ { print $2; exit }')"
+          if [[ -z "$IDENTITY" ]]; then
+            echo "Imported .p12 did not contain a valid Developer ID Application identity." >&2
+            exit 1
+          fi
+          echo "APPLE_SIGN_IDENTITY=${IDENTITY}" >> "$GITHUB_ENV"
+          echo "Configured Developer ID signing identity."
+
+          if [[ -n "${API_KEY_P8_B64}" && -n "${API_KEY_ID}" && -n "${API_ISSUER_ID}" ]]; then
+            KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+            printf '%s' "$API_KEY_P8_B64" | base64 --decode > "$KEY_PATH"
+            chmod 600 "$KEY_PATH"
+            echo "APPLE_API_KEY_PATH=${KEY_PATH}" >> "$GITHUB_ENV"
+            echo "APPLE_API_KEY_ID=${API_KEY_ID}" >> "$GITHUB_ENV"
+            echo "APPLE_API_ISSUER_ID=${API_ISSUER_ID}" >> "$GITHUB_ENV"
+            echo "Configured App Store Connect notarization API key."
+          fi
+
       - name: Build and package Chaka.app
         working-directory: chaka-macos
+        env:
+          CHAKA_BUNDLE_ID: ${{ secrets.CHAKA_BUNDLE_ID || 'xyz.asumi.chaka' }}
         run: ./scripts/package-release.sh
 
-      - name: Validate bundle metadata, signature, and checksums
+      - name: Validate bundle metadata, signature, LaunchDaemon plist, and checksums
         working-directory: chaka-macos
+        env:
+          CHAKA_BUNDLE_ID: ${{ secrets.CHAKA_BUNDLE_ID || 'xyz.asumi.chaka' }}
         run: |
           set -euo pipefail
           plutil -lint build/Chaka.app/Contents/Info.plist
           actual_ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/Chaka.app/Contents/Info.plist)"
           if [[ "$actual_ver" != "${CHAKA_VERSION}" ]]; then
             echo "CFBundleShortVersionString mismatch: expected ${CHAKA_VERSION}, got ${actual_ver}" >&2
+            exit 1
+          fi
+          helper_plist="build/Chaka.app/Contents/Library/LaunchDaemons/${CHAKA_BUNDLE_ID}.kernel.plist"
+          test -f "$helper_plist"
+          plutil -lint "$helper_plist"
+          bundle_prog="$(/usr/libexec/PlistBuddy -c 'Print :BundleProgram' "$helper_plist")"
+          if [[ "$bundle_prog" != "Contents/MacOS/chaka-daemon" ]]; then
+            echo "Unexpected BundleProgram in SMAppService plist: ${bundle_prog}" >&2
             exit 1
           fi
           for bin in build/Chaka.app/Contents/MacOS/ChakaMacOS build/Chaka.app/Contents/MacOS/ChakaServiceHelper build/Chaka.app/Contents/MacOS/chaka-daemon; do
@@ -104,6 +167,11 @@ jobs:
           (cd dist && shasum -a 256 -c SHA256SUMS.txt)
           ls -lh dist/
 
+      - name: Clean up signing keychain and API key
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/chaka-signing.keychain-db" "$RUNNER_TEMP/chaka-dev-id.p12" "$RUNNER_TEMP/AuthKey.p8"
+
       - name: Upload macOS release artifact
         uses: actions/upload-artifact@v4
         with:
@@ -112,6 +180,7 @@ jobs:
             chaka-macos/dist/Chaka-*-macos-*.dmg
             chaka-macos/dist/Chaka-*-macos-*.zip
             chaka-macos/dist/SHA256SUMS.txt
+            chaka-macos/dist/build-meta.env
           if-no-files-found: error
           retention-days: 14
 
@@ -159,7 +228,12 @@ jobs:
           if [[ -n "$PUBLISH_RUN_ID" ]]; then
             SHA="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}" --jq .head_sha)"
           fi
-          export VER SHA
+          NOTARIZED="false"
+          if [[ -f release-assets/build-meta.env ]]; then
+            # shellcheck disable=SC1091
+            source release-assets/build-meta.env
+          fi
+          export VER SHA NOTARIZED
           cd release-assets
           if grep -q $'\r' SHA256SUMS.txt; then
             echo "SHA256SUMS.txt must use LF line endings" >&2
@@ -168,6 +242,8 @@ jobs:
           sha256sum -c SHA256SUMS.txt
           python3 - <<'PY'
           import os
+          import textwrap
+
           sums = {}
           with open("SHA256SUMS.txt", "r", encoding="utf-8") as f:
               for line in f:
@@ -178,9 +254,29 @@ jobs:
           ver = os.environ["VER"]
           sha = os.environ["SHA"][:7]
           run_id = os.environ["RUN_ID"]
+          notarized = os.environ.get("NOTARIZED", "false").lower() == "true"
           dmg = f"Chaka-{ver}-macos-arm64.dmg"
           zfile = f"Chaka-{ver}-macos-arm64.zip"
-          notes = f"""## Requirements
+
+          if notarized:
+              signing_section = """\
+          ## First Launch (Developer ID Signed & Notarized)
+
+          This release is signed with an Apple Developer ID Application certificate, hardened runtime, and notarized/stapled by Apple. Drag `Chaka.app` into **Applications** and open it directly — no `xattr -cr` workaround required.
+
+          > Upgrading from an earlier ad-hoc release? Install the signed `.dmg` once; subsequent releases auto-update in place seamlessly."""
+          else:
+              signing_section = """\
+          ## First Launch (Ad-Hoc Signed Build)
+
+          This release is ad-hoc signed without a Developer ID certificate. If macOS Gatekeeper blocks the app on first launch, run:
+
+          ```bash
+          xattr -cr /Applications/Chaka.app
+          ```"""
+
+          notes = textwrap.dedent(f"""\
+          ## Requirements
 
           - macOS 14.0 or later (Apple Silicon `arm64`)
 
@@ -193,20 +289,12 @@ jobs:
 
           ## Highlights
 
-          - **Patch release `v{ver}`** (macOS privileged helper install/remove hang fix; pairs with `chaka-core` `0.1.x` / `v0.1.2`).
-          - **Fixed privileged helper install/remove hang**: Replaced brittle out-of-process `/usr/bin/osascript` bash scripts with in-process `Security.framework` authorization (`AuthorizationCreate` + `AuthorizationCopyRights` + `dlsym`-loaded `AuthorizationExecuteWithPrivileges`) invoking a dedicated `ChakaServiceHelper` CLI, with a hardened timeout-bounded fallback.
-          - **TN2083 root normalization & reliable `launchctl` lifecycle**: `ChakaServiceHelper` normalizes `setgid(0)+setuid(0)` before calling `launchctl` (`bootout` wait, atomic binary install, `launchctl enable`, `bootstrap`, and `kickstart`), isolates child stdout/stderr pipes, and stages daemon binaries inside a private temp directory to avoid TCC stalls.
-          - **Non-hanging UI & sheet dismissal fix**: Bounded authorization/execution timeouts prevent `AppStore.isBusy` from locking permanently; consolidated duplicate `.confirmationDialog` modifiers in Network Settings with a brief sheet-dismissal yield before prompting; added inline progress spinners and trilingual auth error messages; made `.tun -> .systemProxy` best-effort before uninstalling.
-          - **Bundled `ChakaServiceHelper --self-test` in CI smoke tests** and verified `arm64` Mach-O headers for all three bundled binaries (`ChakaMacOS`, `ChakaServiceHelper`, `chaka-daemon`).
-          - **Bundled `chaka-core` `v0.1.2`**: Rejects cross-OS GitHub release assets, guards non-Android arch mismatches, and preserves client version/platform across background update checks.
+          - **Release `v{ver}`** (pairs with `chaka-core` `0.1.x` / `v0.1.3`).
+          - **Apple `SMAppService.daemon` support**: Developer ID signed builds register the bundled privileged TUN helper via `SMAppService.daemon` (`Contents/Library/LaunchDaemons/*.kernel.plist`), with Login Items approval UX and automatic cleanup of legacy LaunchDaemons on upgrade.
+          - **Developer ID signing & notarization pipeline**: Supports inside-out Hardened Runtime signing, `notarytool` submission, stapling, and Gatekeeper assessment in both CI and local builds.
+          - **Dynamic bundle & Team ID validation**: Parameterized bundle identifiers (zero hardcoded private prefixes) with Team ID verification during in-app updates.
 
-          ## First Launch (Ad-Hoc Signed Build)
-
-          This release is ad-hoc signed without a paid Apple Developer ID certificate. If macOS Gatekeeper blocks the app on first launch, run:
-
-          ```bash
-          xattr -cr /Applications/Chaka.app
-          ```
+          {signing_section}
 
           ## Verify Checksums
 
@@ -215,7 +303,7 @@ jobs:
           ```
 
           > Note: Built from commit `{sha}` (GitHub Actions Run `{run_id}`).
-          """
+          """)
           with open("/tmp/release-notes.md", "w", encoding="utf-8") as out:
               out.write(notes)
           PY
