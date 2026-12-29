@@ -13,6 +13,7 @@ final class ChakaAppDelegate: NSObject, NSApplicationDelegate {
     private(set) var isAwaitingInitialSilentSuppression: Bool
     private var suppressedInitialWindow = false
     private var windowCloseObserver: NSObjectProtocol?
+    private var powerOffObserver: NSObjectProtocol?
 
     override init() {
         let hasBoundAccount = LaunchPreferences.hasPersistedAccount()
@@ -74,6 +75,15 @@ final class ChakaAppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        powerOffObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willPowerOffNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.onTerminate?()
+            }
+        }
         onLaunch?()
     }
 
@@ -93,6 +103,10 @@ final class ChakaAppDelegate: NSObject, NSApplicationDelegate {
         if let windowCloseObserver {
             NotificationCenter.default.removeObserver(windowCloseObserver)
             self.windowCloseObserver = nil
+        }
+        if let powerOffObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(powerOffObserver)
+            self.powerOffObserver = nil
         }
         onTerminate?()
     }

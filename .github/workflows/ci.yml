@@ -21,8 +21,8 @@ permissions:
   contents: read
 
 env:
-  CHAKA_VERSION: "0.1.0"
-  CHAKA_BUILD_NUMBER: "1"
+  CHAKA_VERSION: "0.1.1"
+  CHAKA_BUILD_NUMBER: "2"
   CHAKA_ARCH: "arm64"
 
 jobs:
@@ -51,18 +51,21 @@ jobs:
         working-directory: chaka-macos
         run: swift test
 
-      - name: Verify chaka-core version matches CHAKA_VERSION
+      - name: Verify chaka-core compatibility and Darwin sysproxy tests
         run: |
           set -euo pipefail
-          grep -qE "CoreVersion[[:space:]]*=[[:space:]]*\"${CHAKA_VERSION}\"" chaka-core/engine/engine.go || {
-            echo "chaka-core CoreVersion does not match ${CHAKA_VERSION}" >&2
+          MAJOR_MINOR="${CHAKA_VERSION%.*}"
+          CORE_VER_RE="${MAJOR_MINOR//./\\.}\\.[0-9]+"
+          grep -qE "CoreVersion[[:space:]]*=[[:space:]]*\"${CORE_VER_RE}\"" chaka-core/engine/engine.go || {
+            echo "chaka-core CoreVersion is not compatible with ${MAJOR_MINOR}.x" >&2
             exit 1
           }
-          grep -qE "ClientVersion[[:space:]]*=[[:space:]]*\"${CHAKA_VERSION}\"" chaka-core/sub/client.go || {
-            echo "chaka-core ClientVersion does not match ${CHAKA_VERSION}" >&2
+          grep -qE "ClientVersion[[:space:]]*=[[:space:]]*\"${CORE_VER_RE}\"" chaka-core/sub/client.go || {
+            echo "chaka-core ClientVersion is not compatible with ${MAJOR_MINOR}.x" >&2
             exit 1
           }
-          echo "Verified chaka-core CoreVersion and ClientVersion == ${CHAKA_VERSION}"
+          echo "Verified chaka-core CoreVersion and ClientVersion match ${MAJOR_MINOR}.x"
+          (cd chaka-core && go test -count=1 ./sysproxy)
 
       - name: Build and package Chaka.app
         working-directory: chaka-macos
@@ -180,14 +183,12 @@ jobs:
 
           ## Highlights
 
-          - **Launch at login & silent startup fix**: Both remain disabled until after a successful sign-in, and explicit user choices are preserved across restarts and subsequent sign-ins.
+          - **Patch release `v{ver}`** (macOS exit/teardown & residual network cleanup fixes; pairs with `chaka-core` `0.1.x` / `v0.1.1`).
+          - **Teardown & proxy cleanup fix**: Raises `core.shutdown` timeout to 12s (matching `kernel.stop`), falls back to direct `kernel.stop` on `/var/run/chaka-kernel.sock`, scans all enabled macOS network services (including disconnected interfaces) to turn off Chaka's port cleanly, clears custom bypass domains, and flushes DNS cache.
+          - **Orphaned TUN / daemon protection**: Passes `--parent-pid` to `chaka-daemon`, adds owner-PID watchdog in `chaka-kernel-helper` (`HelperVersion = 1.2`), cancels background loops before disconnect, and hooks `NSWorkspace.willPowerOffNotification`.
+          - **TUN Fake-IP compatibility**: Merges Apple connectivity/NTP, Steam, Epic, Windows NCSI, and LAN exemptions into `dns.fake-ip-filter` (blacklist mode) and injects a default `sniffer` block when missing.
           - **Embedded `mihomo` `v1.19.36` (`with_gvisor`)** with System Proxy and one-click TUN all-app routing via a privileged `LaunchDaemon` helper.
-          - **Official Tailscale browser OAuth** with single-active multi-tailnet switching (no overlapping routes or MagicDNS collisions).
-          - **Zero hardcoded backend domains**: Onboard via `chaka://auth?base=<origin>&token=<token>` links or subscription URLs with silent `api_base` / `fallback_bases` migration and HTTP `308` handling.
-          - **Stable live TUN reconcile**: Physical-interface-filtered network monitoring and non-destructive DNS cache flushes prevent first-connection drops.
-          - **Synchronous quit cleanup**: Cleanly stops listeners/TUN, restores system proxy, and flushes DNS cache on Quit.
-          - **Trilingual UI**: Automatic system locale detection plus manual switching between `English`, `简体中文`, and `繁體中文`.
-          - **Obsidian Indigo (V2-2d)** visual design with 4-tier HTTPS latency colors and 3-state monochrome menu bar icon.
+          - **Official Tailscale browser OAuth** with single-active multi-tailnet switching and zero hardcoded backend domains.
 
           ## First Launch (Ad-Hoc Signed Build)
 

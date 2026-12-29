@@ -1,3 +1,4 @@
+import Darwin
 import XCTest
 @testable import ChakaKit
 
@@ -218,5 +219,55 @@ final class TransportTests: XCTestCase {
 
         let cleared = try await transport.disconnectTailnet()
         XCTAssertNil(cleared.activeTailnetId)
+    }
+
+    func testSendShutdownAndKernelStopSync() throws {
+        let missingSock = "/tmp/ck-missing-\(UUID().uuidString.prefix(8)).sock"
+        XCTAssertFalse(DaemonSocketTransport.sendShutdownSync(socketPath: missingSock, timeoutSeconds: 1))
+        XCTAssertFalse(DaemonSocketTransport.sendKernelStopSync(socketPath: missingSock, timeoutSeconds: 1))
+
+        let sockPath = "/tmp/ck-test-\(UUID().uuidString.prefix(8)).sock"
+        defer { Darwin.unlink(sockPath) }
+
+        let serverFD = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        XCTAssertGreaterThanOrEqual(serverFD, 0)
+        defer { Darwin.close(serverFD) }
+
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(sockPath.utf8)
+        withUnsafeMutableBytes(of: &addr.sun_path) { raw in
+            raw.initializeMemory(as: UInt8.self, repeating: 0)
+            for (i, b) in bytes.enumerated() { raw[i] = b }
+        }
+        Darwin.unlink(sockPath)
+        let bound = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                Darwin.bind(serverFD, sa, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        XCTAssertEqual(bound, 0)
+        XCTAssertEqual(Darwin.listen(serverFD, 4), 0)
+
+        let ready = expectation(description: "server handled two requests")
+        let queue = DispatchQueue(label: "ck.test.unix")
+        queue.async {
+            for _ in 0..<2 {
+                let clientFD = Darwin.accept(serverFD, nil, nil)
+                guard clientFD >= 0 else { continue }
+                var buf = [UInt8](repeating: 0, count: 1024)
+                _ = Darwin.read(clientFD, &buf, buf.count)
+                let reply = Array("{\"id\":\"ok\",\"version\":\"1.0\",\"result\":{\"ok\":true}}\n".utf8)
+                _ = reply.withUnsafeBytes { raw in
+                    Darwin.write(clientFD, raw.baseAddress, raw.count)
+                }
+                Darwin.close(clientFD)
+            }
+            ready.fulfill()
+        }
+
+        XCTAssertTrue(DaemonSocketTransport.sendShutdownSync(socketPath: sockPath, timeoutSeconds: 2))
+        XCTAssertTrue(DaemonSocketTransport.sendKernelStopSync(socketPath: sockPath, timeoutSeconds: 2))
+        wait(for: [ready], timeout: 3.0)
     }
 }

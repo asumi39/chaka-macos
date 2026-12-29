@@ -126,6 +126,7 @@ public final class DaemonManager: @unchecked Sendable {
             args.append(contentsOf: [
                 "--kernel-helper-socket", DaemonPaths.kernelHelperSocketPath,
                 "--legacy-socket", DaemonPaths.legacySocketPath,
+                "--parent-pid", String(ProcessInfo.processInfo.processIdentifier),
             ])
         }
         proc.arguments = args
@@ -320,23 +321,111 @@ public final class DaemonManager: @unchecked Sendable {
 
     /// Synchronously asks `chaka-daemon` (owned or reused) to disconnect and exit,
     /// ensuring TUN, system proxy, and DNS caches are cleaned up before the app quits.
+    /// Falls back to direct `kernel.stop`, `networksetup`, and `dscacheutil` cleanup
+    /// if `core.shutdown` fails or times out.
     public func shutdownDaemonSync(socketPath: String = DaemonPaths.socketPath) {
-        DaemonSocketTransport.sendShutdownSync(socketPath: socketPath, timeoutSeconds: 4)
+        let clean = DaemonSocketTransport.sendShutdownSync(socketPath: socketPath, timeoutSeconds: 12)
         let proc = lock.withLock { () -> Process? in
             let p = self.process
             self.process = nil
             return p
         }
-        guard let proc, proc.isRunning else { return }
-        for _ in 0..<6 {
-            if !proc.isRunning { return }
-            Thread.sleep(forTimeInterval: 0.05)
+        if let proc, proc.isRunning {
+            var exited = false
+            for _ in 0..<40 {
+                if !proc.isRunning {
+                    exited = true
+                    break
+                }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            if !exited {
+                proc.terminate()
+                for _ in 0..<20 {
+                    if !proc.isRunning { break }
+                    Thread.sleep(forTimeInterval: 0.05)
+                }
+            }
         }
-        proc.terminate()
-        for _ in 0..<10 {
-            if !proc.isRunning { return }
-            Thread.sleep(forTimeInterval: 0.05)
+        if !clean {
+            DaemonSocketTransport.sendKernelStopSync(socketPath: DaemonPaths.kernelHelperSocketPath, timeoutSeconds: 5)
+            Self.clearResidualDarwinSystemProxy(port: 7893)
+            Self.flushDarwinDNSCache()
         }
+    }
+
+    private static func clearResidualDarwinSystemProxy(port: Int) {
+        guard let listOutput = runCommandSync("/usr/sbin/networksetup", ["-listallnetworkservices"], timeoutSeconds: 3) else {
+            return
+        }
+        let portStr = String(port)
+        let services = listOutput
+            .split(separator: "\n")
+            .enumerated()
+            .compactMap { idx, raw -> String? in
+                let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                if line.isEmpty || (idx == 0 && line.hasPrefix("An asterisk")) || line.hasPrefix("*") {
+                    return nil
+                }
+                return line
+            }
+        for svc in services {
+            let flags = ["-getwebproxy", "-getsecurewebproxy", "-getsocksfirewallproxy"]
+            let matchesChaka = flags.contains { flag in
+                guard let info = runCommandSync("/usr/sbin/networksetup", [flag, svc], timeoutSeconds: 3) else {
+                    return false
+                }
+                var enabled = false
+                var server = ""
+                var curPort = ""
+                for rawLine in info.split(separator: "\n") {
+                    let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if line.hasPrefix("Enabled:") {
+                        enabled = line.dropFirst("Enabled:".count).trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "yes"
+                    } else if line.hasPrefix("Server:") {
+                        server = line.dropFirst("Server:".count).trimmingCharacters(in: .whitespacesAndNewlines)
+                    } else if line.hasPrefix("Port:") {
+                        curPort = line.dropFirst("Port:".count).trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                }
+                return enabled && server == "127.0.0.1" && curPort == portStr
+            }
+            if matchesChaka {
+                for offFlag in ["-setwebproxystate", "-setsecurewebproxystate", "-setsocksfirewallproxystate"] {
+                    _ = runCommandSync("/usr/sbin/networksetup", [offFlag, svc, "off"], timeoutSeconds: 3)
+                }
+                _ = runCommandSync("/usr/sbin/networksetup", ["-setproxybypassdomains", svc, "Empty"], timeoutSeconds: 3)
+            }
+        }
+    }
+
+    private static func flushDarwinDNSCache() {
+        _ = runCommandSync("/usr/bin/dscacheutil", ["-flushcache"], timeoutSeconds: 2)
+    }
+
+    private static func runCommandSync(_ path: String, _ args: [String], timeoutSeconds: TimeInterval) -> String? {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: path)
+        proc.arguments = args
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = FileHandle.nullDevice
+        do {
+            try proc.run()
+        } catch {
+            return nil
+        }
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        while proc.isRunning && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        if proc.isRunning {
+            proc.terminate()
+            return nil
+        }
+        guard proc.terminationStatus == 0 else { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        return String(data: data, encoding: .utf8)
     }
 
     /// Gracefully terminates the daemon only if it was launched as a child of this app.

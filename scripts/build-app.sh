@@ -12,8 +12,8 @@ CORE_DIR="$(cd "$REPO_DIR/../chaka-core" && pwd)"
 APP_DIR="$REPO_DIR/build/Chaka.app"
 CONTENTS="$APP_DIR/Contents"
 
-VERSION="${CHAKA_VERSION:-0.1.0}"
-BUILD_NUMBER="${CHAKA_BUILD_NUMBER:-1}"
+VERSION="${CHAKA_VERSION:-0.1.1}"
+BUILD_NUMBER="${CHAKA_BUILD_NUMBER:-2}"
 ARCH="${CHAKA_ARCH:-$(uname -m)}"
 case "$ARCH" in
   arm64)  GO_ARCH="arm64" ;;

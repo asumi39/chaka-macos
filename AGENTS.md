@@ -8,16 +8,17 @@
 
 | Repository | Visibility | Stack | Status |
 | --- | --- | --- | --- |
-| `asumi39/chaka-core` | Public (MIT) | Go 1.24 · `mihomo v1.19.36` · `sing-tun@v0.4.30` | **Production · `v0.1.0`** |
-| `asumi39/chaka-macos` | Public (MIT) | SwiftPM · SwiftUI · AppKit · WKWebView | **Production · `v0.1.0`** |
-| `asumi39/chaka-windows` | Public (MIT) | .NET 8 · WinUI 3 (`ARM64` + `x64`) · WebView2 · Inno Setup 6 | **Preview · `v0.1.0`** |
+| `asumi39/chaka-core` | Public (MIT) | Go 1.24 · `mihomo v1.19.36` · `sing-tun@v0.4.30` | **Production · `v0.1.1`** |
+| `asumi39/chaka-macos` | Public (MIT) | SwiftPM · SwiftUI · AppKit · WKWebView | **Production · `v0.1.1`** |
+| `asumi39/chaka-windows` | Public (MIT) | .NET 8 · WinUI 3 (`ARM64` + `x64`) · WebView2 · Inno Setup 6 | **Preview · `v0.1.1`** |
 | `asumi39/chaka-linux` | Public (MIT) | Rust · GTK4 / Libadwaita · systemd | Scaffold |
 | `asumi39/chaka-android` | Public (MIT) | Kotlin · Jetpack Compose · VpnService | **Preview · `v0.1.0`** |
-| `asumi39/chaka-ios` | Public (MIT) | SwiftUI · `NEPacketTunnelProvider` | Reserved scaffold |
+| `asumi39/chaka-ios` | Public (MIT) | SwiftUI · `NEPacketTunnelProvider` | **Preview · `v0.1.0`** |
 
 ## Shared Product Principles & Non-Negotiable Invariants
 
 - **"Less is More" minimalism** + **V2-2d Obsidian Indigo** palette (`#0E1320` canvas, `#161E31` surface, `#7B9CFF` accent), Chakana emblem, and intentional country flag emojis.
+- **Versioning policy**: Major/minor bumps (`X.Y.0`) are full-stack feature updates synchronized across all repositories; patch bumps (`X.Y.Z`) are per-repo bug fixes and do **not** bump unrelated repositories. Client CI / `build-core.sh` checks validate major.minor (`X.Y.*`) compatibility against `chaka-core`.
 - **Zero hardcoded service domains**: Never embed private backend hostnames, IPs, or tokens in public source, tests, docs, or release notes. Endpoints, sync intervals, update feed URLs, minimum versions, and optional H5 announcements come solely from the backend live runtime JSON (no manual update-source override UI).
 - **Decoupled daemon vs. root TUN helper**:
   - User-space `chaka-daemon` runs on `chaka.sock` and auto-restarts silently when bundled `BinarySHA256` changes.
@@ -77,5 +78,5 @@ codesign --verify --deep --strict build/Chaka.app
 
 ## Current Status & Next Steps
 
-- **HEAD status**: `v0.1.0` prepared with post-sign-in startup preference auto-enable and `.github/workflows/ci.yml` (`macos-15-intel` `arm64` cross-compile, `swift test`, DMG/ZIP packaging, `lipo`, `codesign` & checksum validation).
+- **HEAD status**: `v0.1.1` patch release — 12s `core.shutdown` timeout, direct `/var/run/chaka-kernel.sock` `kernel.stop` + `networksetup` + `dscacheutil` failsafe cleanup, `--parent-pid` watchdog, `NSWorkspace.willPowerOffNotification` teardown hook, and major.minor `chaka-core` CI check (+ live `go test ./sysproxy`).
 - **Next steps**: Keep `ProtocolV1.swift`, `Localization.swift`, and `ChakaTheme.swift` aligned with `chaka-windows` and `chaka-core`; prepare shared SwiftUI views/tokens for `chaka-ios`.

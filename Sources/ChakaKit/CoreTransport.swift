@@ -125,11 +125,30 @@ public final class DaemonSocketTransport: CoreTransport, @unchecked Sendable {
 
     /// Synchronously requests `core.shutdown` over the Unix socket so quitting
     /// Chaka waits for TUN, system proxy, and DNS cleanup even for a reused daemon.
-    public static func sendShutdownSync(socketPath: String, timeoutSeconds: Int = 4) {
-        guard let payload = try? JSONEncoder().encode(RPCRequest(id: "shutdown", method: "core.shutdown", params: EmptyParams?.none)) else {
-            return
+    /// Returns true only when the daemon replied with a non-error JSON-RPC response.
+    @discardableResult
+    public static func sendShutdownSync(socketPath: String, timeoutSeconds: Int = 12) -> Bool {
+        sendRawMethodSync(socketPath: socketPath, id: "shutdown", method: "core.shutdown", timeoutSeconds: timeoutSeconds)
+    }
+
+    /// Synchronously asks the privileged `chaka-kernel-helper` daemon to stop any active
+    /// TUN session as a direct failsafe when `chaka-daemon` timed out or exited uncleanly.
+    @discardableResult
+    public static func sendKernelStopSync(
+        socketPath: String = DaemonPaths.kernelHelperSocketPath,
+        timeoutSeconds: Int = 5
+    ) -> Bool {
+        sendRawMethodSync(socketPath: socketPath, id: "cleanup", method: "kernel.stop", timeoutSeconds: timeoutSeconds)
+    }
+
+    private static func sendRawMethodSync(socketPath: String, id: String, method: String, timeoutSeconds: Int) -> Bool {
+        guard let payload = try? JSONEncoder().encode(RPCRequest(id: id, method: method, params: EmptyParams?.none)),
+              let respData = try? performRoundTrip(socketPath: socketPath, payload: payload, timeoutSeconds: max(1, timeoutSeconds)),
+              let resp = try? JSONDecoder().decode(RPCResponse<OKResult>.self, from: respData),
+              resp.error == nil else {
+            return false
         }
-        _ = try? performRoundTrip(socketPath: socketPath, payload: payload, timeoutSeconds: timeoutSeconds)
+        return true
     }
 
     public func call<P: Encodable & Sendable, R: Decodable & Sendable>(

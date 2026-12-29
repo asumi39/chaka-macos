@@ -242,7 +242,7 @@ public final class AppStore {
         if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, !v.isEmpty {
             return v
         }
-        return "0.1.0"
+        return "0.1.1"
     }
 
     public var updateInfo: UpdateInfo? {
