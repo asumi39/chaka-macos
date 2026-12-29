@@ -23,6 +23,7 @@ struct MainWindowHost: View {
         )
         .background(WindowLifecycleAccessor(appDelegate: appDelegate))
         .onAppear {
+            guard !appDelegate.isSmokeTest else { return }
             wireDelegate()
             if !appDelegate.isAwaitingInitialSilentSuppression {
                 appDelegate.activateApp()
@@ -35,6 +36,7 @@ struct MainWindowHost: View {
             }
         }
         .task {
+            guard !appDelegate.isSmokeTest else { return }
             wireDelegate()
             await store.start()
             if !appDelegate.isAwaitingInitialSilentSuppression {

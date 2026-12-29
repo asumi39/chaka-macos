@@ -12,8 +12,8 @@ CORE_DIR="$(cd "$REPO_DIR/../chaka-core" && pwd)"
 APP_DIR="$REPO_DIR/build/Chaka.app"
 CONTENTS="$APP_DIR/Contents"
 
-VERSION="${CHAKA_VERSION:-0.1.1}"
-BUILD_NUMBER="${CHAKA_BUILD_NUMBER:-2}"
+VERSION="${CHAKA_VERSION:-0.1.2}"
+BUILD_NUMBER="${CHAKA_BUILD_NUMBER:-3}"
 ARCH="${CHAKA_ARCH:-$(uname -m)}"
 case "$ARCH" in
   arm64)  GO_ARCH="arm64" ;;
@@ -50,6 +50,16 @@ cp "$REPO_DIR/Assets/Chaka.icns" "$CONTENTS/Resources/Chaka.icns"
 if [[ -d "$BIN_DIR/ChakaMacOS_ChakaMacOS.bundle" ]]; then
   cp -R "$BIN_DIR/ChakaMacOS_ChakaMacOS.bundle" "$CONTENTS/Resources/"
 fi
+
+# Ship tray icons directly in Contents/Resources so TrayIconLoader resolves
+# them via Bundle.main regardless of the SwiftPM accessor or bundle layout.
+cp "$REPO_DIR/Sources/ChakaMacOS/Resources"/tray-*.png "$CONTENTS/Resources/"
+for icon in tray-off@2x.png tray-proxy@2x.png tray-proxy_tailnet@2x.png; do
+  if [[ ! -f "$CONTENTS/Resources/$icon" ]]; then
+    echo "Missing required tray icon in bundle: $CONTENTS/Resources/$icon" >&2
+    exit 1
+  fi
+done
 
 cat > "$CONTENTS/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -102,5 +112,61 @@ PLIST
 
 echo "==> Ad-hoc signing $APP_DIR..."
 codesign --force --deep --sign - "$APP_DIR"
+
+HOST_ARCH="$(uname -m)"
+if [[ "${CHAKA_SKIP_SMOKE_TEST:-0}" == "1" ]]; then
+  echo "==> Skipping live startup smoke test (CHAKA_SKIP_SMOKE_TEST=1)"
+elif [[ "$HOST_ARCH" != "$ARCH" ]]; then
+  echo "==> Skipping live startup smoke test (cross-compiling $ARCH on $HOST_ARCH host)"
+else
+  # Startup smoke test: launches with --smoke-test so it exercises AppKit/SwiftUI
+  # and TrayIconLoader inside the signed .app without touching any running daemon
+  # or LaunchAgent, then exits cleanly via _exit(0).
+  echo "==> Smoke test: launching $APP_DIR with --smoke-test..."
+  SMOKE_LOG="$(mktemp "${TMPDIR:-/tmp}/chaka-smoke.XXXXXX.log")"
+  SMOKE_PID=""
+  cleanup_smoke() {
+    if [[ -n "$SMOKE_PID" ]] && kill -0 "$SMOKE_PID" 2>/dev/null; then
+      kill -9 "$SMOKE_PID" 2>/dev/null || true
+    fi
+    rm -f "$SMOKE_LOG"
+  }
+  trap cleanup_smoke EXIT
+
+  "$APP_DIR/Contents/MacOS/ChakaMacOS" --smoke-test > "$SMOKE_LOG" 2>&1 &
+  SMOKE_PID=$!
+
+  EXITED=0
+  for _ in $(seq 1 30); do
+    if ! kill -0 "$SMOKE_PID" 2>/dev/null; then
+      EXITED=1
+      break
+    fi
+    sleep 0.5
+  done
+
+  if [[ "$EXITED" -eq 0 ]]; then
+    echo "Smoke test FAILED: app binary did not exit within 15s" >&2
+    cat "$SMOKE_LOG" >&2
+    exit 1
+  fi
+
+  set +e
+  wait "$SMOKE_PID"
+  SMOKE_RC=$?
+  set -e
+  SMOKE_PID=""
+
+  if [[ "$SMOKE_RC" -ne 0 ]]; then
+    echo "Smoke test FAILED (exit code ${SMOKE_RC}):" >&2
+    cat "$SMOKE_LOG" >&2
+    exit 1
+  fi
+
+  cat "$SMOKE_LOG"
+  cleanup_smoke
+  trap - EXIT
+  echo "==> Smoke test passed ($ARCH)"
+fi
 
 echo "==> Built $APP_DIR ($VERSION build $BUILD_NUMBER)"

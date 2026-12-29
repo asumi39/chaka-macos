@@ -1,5 +1,6 @@
 import AppKit
 import ChakaKit
+import Darwin
 
 @MainActor
 final class ChakaAppDelegate: NSObject, NSApplicationDelegate {
@@ -9,6 +10,7 @@ final class ChakaAppDelegate: NSObject, NSApplicationDelegate {
     var onTerminate: (() -> Void)?
     var isSilentLaunchEnabled: (() -> Bool)?
 
+    let isSmokeTest: Bool
     let shouldStartSilently: Bool
     private(set) var isAwaitingInitialSilentSuppression: Bool
     private var suppressedInitialWindow = false
@@ -16,14 +18,21 @@ final class ChakaAppDelegate: NSObject, NSApplicationDelegate {
     private var powerOffObserver: NSObjectProtocol?
 
     override init() {
-        let hasBoundAccount = LaunchPreferences.hasPersistedAccount()
-        let silent = LaunchPreferences.shouldStartSilently(
-            arguments: CommandLine.arguments,
-            silentLaunchEnabled: LaunchPreferences.isSilentLaunchEnabled(hasBoundAccount: hasBoundAccount),
-            hasBoundAccountOnDisk: hasBoundAccount
-        )
-        self.shouldStartSilently = silent
-        self.isAwaitingInitialSilentSuppression = silent
+        let smoke = CommandLine.arguments.contains("--smoke-test")
+        self.isSmokeTest = smoke
+        if smoke {
+            self.shouldStartSilently = true
+            self.isAwaitingInitialSilentSuppression = true
+        } else {
+            let hasBoundAccount = LaunchPreferences.hasPersistedAccount()
+            let silent = LaunchPreferences.shouldStartSilently(
+                arguments: CommandLine.arguments,
+                silentLaunchEnabled: LaunchPreferences.isSilentLaunchEnabled(hasBoundAccount: hasBoundAccount),
+                hasBoundAccountOnDisk: hasBoundAccount
+            )
+            self.shouldStartSilently = silent
+            self.isAwaitingInitialSilentSuppression = silent
+        }
         super.init()
     }
 
@@ -48,6 +57,22 @@ final class ChakaAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if isSmokeTest {
+            NSApp.setActivationPolicy(.accessory)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                if TrayIconLoader.verifyBundledIcons() {
+                    fputs("Smoke test OK: loaded all bundled tray icons from Bundle.main\n", stdout)
+                    fflush(stdout)
+                    Darwin._exit(0)
+                } else {
+                    fputs("Smoke test FAILED: bundled tray icons missing in Bundle.main\n", stderr)
+                    fflush(stderr)
+                    Darwin._exit(2)
+                }
+            }
+            return
+        }
+
         if shouldStartSilently {
             NSApp.setActivationPolicy(.accessory)
         } else {

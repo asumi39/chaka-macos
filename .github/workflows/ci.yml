@@ -21,8 +21,8 @@ permissions:
   contents: read
 
 env:
-  CHAKA_VERSION: "0.1.1"
-  CHAKA_BUILD_NUMBER: "2"
+  CHAKA_VERSION: "0.1.2"
+  CHAKA_BUILD_NUMBER: "3"
   CHAKA_ARCH: "arm64"
 
 jobs:
@@ -67,6 +67,13 @@ jobs:
           echo "Verified chaka-core CoreVersion and ClientVersion match ${MAJOR_MINOR}.x"
           (cd chaka-core && go test -count=1 ./sysproxy)
 
+      - name: Native startup smoke test (x86_64 debug bundle)
+        working-directory: chaka-macos
+        run: |
+          set -euo pipefail
+          CHAKA_ARCH="$(uname -m)" ./scripts/build-app.sh
+          rm -rf build/Chaka.app
+
       - name: Build and package Chaka.app
         working-directory: chaka-macos
         run: ./scripts/package-release.sh
@@ -90,6 +97,9 @@ jobs:
             fi
           done
           test -d build/Chaka.app/Contents/Resources/ChakaMacOS_ChakaMacOS.bundle
+          for icon in tray-off@2x.png tray-proxy@2x.png tray-proxy_tailnet@2x.png; do
+            test -f "build/Chaka.app/Contents/Resources/${icon}"
+          done
           codesign --verify --deep --strict build/Chaka.app
           (cd dist && shasum -a 256 -c SHA256SUMS.txt)
           ls -lh dist/
@@ -183,10 +193,10 @@ jobs:
 
           ## Highlights
 
-          - **Patch release `v{ver}`** (macOS exit/teardown & residual network cleanup fixes; pairs with `chaka-core` `0.1.x` / `v0.1.1`).
-          - **Teardown & proxy cleanup fix**: Raises `core.shutdown` timeout to 12s (matching `kernel.stop`), falls back to direct `kernel.stop` on `/var/run/chaka-kernel.sock`, scans all enabled macOS network services (including disconnected interfaces) to turn off Chaka's port cleanly, clears custom bypass domains, and flushes DNS cache.
-          - **Orphaned TUN / daemon protection**: Passes `--parent-pid` to `chaka-daemon`, adds owner-PID watchdog in `chaka-kernel-helper` (`HelperVersion = 1.2`), cancels background loops before disconnect, and hooks `NSWorkspace.willPowerOffNotification`.
-          - **TUN Fake-IP compatibility**: Merges Apple connectivity/NTP, Steam, Epic, Windows NCSI, and LAN exemptions into `dns.fake-ip-filter` (blacklist mode) and injects a default `sniffer` block when missing.
+          - **Patch release `v{ver}`** (macOS startup crash fix & automated smoke test; pairs with `chaka-core` `0.1.x` / `v0.1.2`).
+          - **Fixed packaged `.app` startup crash**: `TrayIconLoader` no longer touches SwiftPM's `Bundle.module` accessor inside `.app` bundles (avoiding instant `"could not load resource bundle"` crashes across toolchains), resolving tray icons directly from `Bundle.main` (`Contents/Resources`) with a safe `Bundle(url:)` fallback to the nested resource bundle.
+          - **Tray assets & CI startup smoke test**: Copies all three `tray-*@2x.png` icons directly into `Contents/Resources/` with explicit assertions in `build-app.sh` and CI, and adds a side-effect-free `--smoke-test` startup check executed on a native `x86_64` debug bundle in CI before packaging `arm64`.
+          - **Bundled `chaka-core` `v0.1.2`**: Rejects cross-OS GitHub release assets, guards non-Android arch mismatches, and preserves client version/platform across background update checks (on top of `v0.1.1` teardown/proxy/DNS cleanup and `HelperVersion = 1.2` watchdogs).
           - **Embedded `mihomo` `v1.19.36` (`with_gvisor`)** with System Proxy and one-click TUN all-app routing via a privileged `LaunchDaemon` helper.
           - **Official Tailscale browser OAuth** with single-active multi-tailnet switching and zero hardcoded backend domains.
 

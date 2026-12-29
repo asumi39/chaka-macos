@@ -8,8 +8,8 @@
 
 | Repository | Visibility | Stack | Status |
 | --- | --- | --- | --- |
-| `asumi39/chaka-core` | Public (MIT) | Go 1.24 · `mihomo v1.19.36` · `sing-tun@v0.4.30` | **Production · `v0.1.1`** |
-| `asumi39/chaka-macos` | Public (MIT) | SwiftPM · SwiftUI · AppKit · WKWebView | **Production · `v0.1.1`** |
+| `asumi39/chaka-core` | Public (MIT) | Go 1.24 · `mihomo v1.19.36` · `sing-tun@v0.4.30` | **Production · `v0.1.2`** |
+| `asumi39/chaka-macos` | Public (MIT) | SwiftPM · SwiftUI · AppKit · WKWebView | **Production · `v0.1.2`** |
 | `asumi39/chaka-windows` | Public (MIT) | .NET 8 · WinUI 3 (`ARM64` + `x64`) · WebView2 · Inno Setup 6 | **Preview · `v0.1.1`** |
 | `asumi39/chaka-linux` | Public (MIT) | Rust · GTK4 / Libadwaita · systemd | Scaffold |
 | `asumi39/chaka-android` | Public (MIT) | Kotlin · Jetpack Compose · VpnService | **Preview · `v0.1.0`** |
@@ -75,8 +75,9 @@ codesign --verify --deep --strict build/Chaka.app
 3. **Standalone `LabeledContent` alignment**: Outside a `Form`, `LabeledContent` centers its label/value awkwardly in SwiftUI on macOS. Use full-width `HStack { Text(label); Spacer(); Text(value) }` rows (as done in `AccountSettingsTab`).
 4. **Always rebuild/re-sign `Chaka.app` after `chaka-core` changes**: `build-app.sh` embeds the compiled `chaka-daemon` binary inside the `.app` bundle.
 5. **Reused daemon teardown on Quit**: Always send synchronous `core.shutdown` over IPC on Quit even when `Chaka.app` reconnected to an already-running daemon; otherwise system proxy / DNS can remain active.
+6. **Never touch `Bundle.module` inside a packaged `.app` bundle**: SwiftPM's generated `resource_bundle_accessor` varies across toolchains and can crash immediately at launch with `"could not load resource bundle"` if it never checks `Contents/Resources`. Copy tray PNGs directly into `Contents/Resources/`, resolve via `Bundle.main` (falling back to `Bundle(url:)` for nested `ChakaMacOS_ChakaMacOS.bundle`), and keep `Bundle.module` strictly for non-`.app` runs (`swift run` / unit tests). Always run the isolated `--smoke-test` launch check on native builds (CI runs an `x86_64` debug bundle on `macos-15-intel` before cross-compiling `arm64`).
 
 ## Current Status & Next Steps
 
-- **HEAD status**: `v0.1.1` patch release — 12s `core.shutdown` timeout, direct `/var/run/chaka-kernel.sock` `kernel.stop` + `networksetup` + `dscacheutil` failsafe cleanup, `--parent-pid` watchdog, `NSWorkspace.willPowerOffNotification` teardown hook, and major.minor `chaka-core` CI check (+ live `go test ./sysproxy`).
+- **HEAD status**: `v0.1.2` patch release — fixes packaged `.app` startup crash by avoiding `Bundle.module` in `TrayIconLoader.swift`, ships tray PNGs directly in `Contents/Resources/`, adds side-effect-free `--smoke-test` startup verification in `build-app.sh` and CI, and bundles `chaka-core v0.1.2` (cross-OS update asset guard + background check platform persistence).
 - **Next steps**: Keep `ProtocolV1.swift`, `Localization.swift`, and `ChakaTheme.swift` aligned with `chaka-windows` and `chaka-core`; prepare shared SwiftUI views/tokens for `chaka-ios`.
