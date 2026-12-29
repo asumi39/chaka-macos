@@ -1,0 +1,64 @@
+name: macOS CI
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+env:
+  CHAKA_VERSION: "0.1.0"
+  CHAKA_BUILD_NUMBER: "1"
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout chaka-macos
+        uses: actions/checkout@v4
+        with:
+          path: chaka-macos
+
+      - name: Checkout chaka-core
+        uses: actions/checkout@v4
+        with:
+          repository: asumi39/chaka-core
+          path: chaka-core
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache-dependency-path: chaka-core/go.sum
+
+      - name: Run Swift unit tests
+        working-directory: chaka-macos
+        run: swift test
+
+      - name: Build and package Chaka.app
+        working-directory: chaka-macos
+        run: ./scripts/package-release.sh
+
+      - name: Validate bundle metadata, signature, and checksums
+        working-directory: chaka-macos
+        run: |
+          set -euo pipefail
+          plutil -lint build/Chaka.app/Contents/Info.plist
+          actual_ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/Chaka.app/Contents/Info.plist)"
+          if [[ "$actual_ver" != "${CHAKA_VERSION}" ]]; then
+            echo "CFBundleShortVersionString mismatch: expected ${CHAKA_VERSION}, got ${actual_ver}" >&2
+            exit 1
+          fi
+          codesign --verify --deep --strict build/Chaka.app
+          (cd dist && shasum -a 256 -c SHA256SUMS.txt)
+          ls -lh dist/
+
+      - name: Upload macOS release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chaka-${{ env.CHAKA_VERSION }}-macos-arm64
+          path: |
+            chaka-macos/dist/Chaka-*-macos-*.dmg
+            chaka-macos/dist/Chaka-*-macos-*.zip
+            chaka-macos/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14

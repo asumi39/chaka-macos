@@ -9,8 +9,8 @@
 | Repository | Visibility | Stack | Status |
 | --- | --- | --- | --- |
 | `asumi39/chaka-core` | Public (MIT) | Go 1.24 · `mihomo v1.19.36` · `sing-tun@v0.4.30` | **Production · `v0.2.0`** |
-| `asumi39/chaka-macos` | Public (MIT) | SwiftPM · SwiftUI · AppKit · WKWebView | **Production · `v0.2.0`** |
-| `asumi39/chaka-windows` | Public (MIT) | .NET 8 · WinUI 3 (`ARM64` + `x64`) · WebView2 | **Preview · `v0.2.0`** |
+| `asumi39/chaka-macos` | Public (MIT) | SwiftPM · SwiftUI · AppKit · WKWebView | **Production · `v0.1.0`** |
+| `asumi39/chaka-windows` | Public (MIT) | .NET 8 · WinUI 3 (`ARM64` + `x64`) · WebView2 · Inno Setup 6 | **Preview · `v0.1.0`** |
 | `asumi39/chaka-linux` | Public (MIT) | Rust · GTK4 / Libadwaita · systemd | Scaffold |
 | `asumi39/chaka-android` | Public (MIT) | Kotlin · Jetpack Compose · VpnService | Scaffold |
 | `asumi39/chaka-ios` | Public (MIT) | SwiftUI · `NEPacketTunnelProvider` | Reserved scaffold |
@@ -77,5 +77,5 @@ codesign --verify --deep --strict build/Chaka.app
 
 ## Current Status & Next Steps
 
-- **HEAD status**: `v0.2.0` released (`2fc4332` recalibrated 4-tier latency colors; `5c6de31` synchronous shutdown/DNS cleanup; `7538aae` account details alignment).
+- **HEAD status**: `v0.1.0` prepared with post-sign-in startup preference auto-enable and `.github/workflows/ci.yml` (`macos-15`, `swift test`, DMG/ZIP packaging, `codesign` & checksum validation).
 - **Next steps**: Keep `ProtocolV1.swift`, `Localization.swift`, and `ChakaTheme.swift` aligned with `chaka-windows` and `chaka-core`; prepare shared SwiftUI views/tokens for `chaka-ios`.

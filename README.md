@@ -2,7 +2,7 @@
 
 Native macOS client for **Chaka** (`SwiftUI` + `MenuBarExtra`), consuming [`chaka-core`](https://github.com/asumi39/chaka-core) via `protocol/v1`.
 
-## Highlights (v0.2.0)
+## Highlights (v0.1.0)
 
 - **Embedded `mihomo` `v1.19.36` (`with_gvisor`)**: Fast, reliable proxy routing with System Proxy and one-click TUN all-app routing via a privileged `LaunchDaemon` helper.
 - **Official Tailscale Browser OAuth**: One-click interactive browser sign-in with single-active multi-tailnet switching (no overlapping routes or MagicDNS collisions).

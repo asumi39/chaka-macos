@@ -6,8 +6,8 @@ REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 APP_DIR="$REPO_DIR/build/Chaka.app"
 DIST_DIR="$REPO_DIR/dist"
 
-VERSION="${CHAKA_VERSION:-0.2.0}"
-BUILD_NUMBER="${CHAKA_BUILD_NUMBER:-2}"
+VERSION="${CHAKA_VERSION:-0.1.0}"
+BUILD_NUMBER="${CHAKA_BUILD_NUMBER:-1}"
 ARCH="$(uname -m)"
 
 DMG_NAME="Chaka-${VERSION}-macos-${ARCH}.dmg"
@@ -29,12 +29,23 @@ trap 'rm -rf "$STAGE_DIR"' EXIT
 cp -R "$APP_DIR" "$STAGE_DIR/Chaka.app"
 ln -s /Applications "$STAGE_DIR/Applications"
 
-hdiutil create \
-  -volname "Chaka ${VERSION}" \
-  -srcfolder "$STAGE_DIR" \
-  -ov \
-  -format UDZO \
-  "$DMG_PATH"
+for attempt in 1 2 3; do
+  if hdiutil create \
+    -volname "Chaka ${VERSION}" \
+    -srcfolder "$STAGE_DIR" \
+    -ov \
+    -format UDZO \
+    "$DMG_PATH"; then
+    break
+  fi
+  if [[ "$attempt" -eq 3 ]]; then
+    echo "hdiutil create failed after 3 attempts" >&2
+    exit 1
+  fi
+  echo "hdiutil create failed (attempt ${attempt}), retrying in 3s..."
+  rm -f "$DMG_PATH"
+  sleep 3
+done
 
 echo "==> Generating SHA256SUMS.txt..."
 (cd "$DIST_DIR" && shasum -a 256 "$DMG_NAME" "$ZIP_NAME" > SHA256SUMS.txt)
