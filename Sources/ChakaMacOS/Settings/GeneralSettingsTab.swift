@@ -3,7 +3,7 @@ import SwiftUI
 
 struct GeneralSettingsTab: View {
     @Bindable var store: AppStore
-    @State private var launchAtLoginDraft: Bool = true
+    @State private var launchAtLoginDraft: Bool = false
     @State private var langHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

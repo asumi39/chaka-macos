@@ -37,12 +37,12 @@ public final class AppStore {
     private var dismissedAnnouncementIDs: Set<String> = []
     public var dismissedUpdateVersion: String? {
         didSet {
-            UserDefaults.standard.set(dismissedUpdateVersion, forKey: Self.dismissedUpdateDefaultsKey)
+            defaults.set(dismissedUpdateVersion, forKey: Self.dismissedUpdateDefaultsKey)
         }
     }
     public var autoInstallUpdates: Bool {
         didSet {
-            UserDefaults.standard.set(autoInstallUpdates, forKey: Self.autoInstallUpdatesDefaultsKey)
+            defaults.set(autoInstallUpdates, forKey: Self.autoInstallUpdatesDefaultsKey)
         }
     }
     public var errorMessage: String?
@@ -52,22 +52,28 @@ public final class AppStore {
     public var selectedSettingsTab: SettingsTabID = .general
     public var language: AppLanguage {
         didSet {
-            UserDefaults.standard.set(language.rawValue, forKey: Self.languageDefaultsKey)
+            defaults.set(language.rawValue, forKey: Self.languageDefaultsKey)
         }
     }
     public var launchAtLogin: Bool {
         didSet {
-            UserDefaults.standard.set(launchAtLogin, forKey: LaunchPreferences.launchAtLoginKey)
+            guard !suppressStartupDefaultsPersistence else { return }
+            defaults.set(launchAtLogin, forKey: LaunchPreferences.launchAtLoginKey)
         }
     }
     public var silentLaunch: Bool {
         didSet {
-            UserDefaults.standard.set(silentLaunch, forKey: LaunchPreferences.silentLaunchKey)
+            guard !suppressStartupDefaultsPersistence else { return }
+            defaults.set(silentLaunch, forKey: LaunchPreferences.silentLaunchKey)
         }
     }
 
     public let transport: any CoreTransport
     private let daemonManager: DaemonManager
+    private let defaults: UserDefaults
+    private let launchAgentManager: LaunchAgentManager
+    private let bundlePath: String?
+    private var suppressStartupDefaultsPersistence = false
     private var pollTask: Task<Void, Never>?
     private var consecutivePollFailures = 0
     private var wakeObserver: NSObjectProtocol?
@@ -80,19 +86,27 @@ public final class AppStore {
 
     public init(
         transport: any CoreTransport = DaemonSocketTransport(),
-        daemonManager: DaemonManager = DaemonManager()
+        daemonManager: DaemonManager = DaemonManager(),
+        defaults: UserDefaults = .standard,
+        launchAgentManager: LaunchAgentManager = .shared,
+        bundlePath: String? = nil,
+        hasBoundAccountOnDisk: Bool? = nil
     ) {
-        let saved = UserDefaults.standard.string(forKey: Self.languageDefaultsKey)
+        self.defaults = defaults
+        self.launchAgentManager = launchAgentManager
+        self.bundlePath = bundlePath
+        let saved = defaults.string(forKey: Self.languageDefaultsKey)
         self.language = saved.flatMap(AppLanguage.init(rawValue:)) ?? .system
-        self.launchAtLogin = LaunchPreferences.isLaunchAtLoginEnabled()
-        self.silentLaunch = LaunchPreferences.isSilentLaunchEnabled()
-        self.dismissedUpdateVersion = UserDefaults.standard.string(forKey: Self.dismissedUpdateDefaultsKey)
-        if UserDefaults.standard.object(forKey: Self.autoInstallUpdatesDefaultsKey) == nil {
+        let hasAccount = hasBoundAccountOnDisk ?? LaunchPreferences.hasPersistedAccount()
+        self.launchAtLogin = LaunchPreferences.isLaunchAtLoginEnabled(defaults: defaults, hasBoundAccount: hasAccount)
+        self.silentLaunch = LaunchPreferences.isSilentLaunchEnabled(defaults: defaults, hasBoundAccount: hasAccount)
+        self.dismissedUpdateVersion = defaults.string(forKey: Self.dismissedUpdateDefaultsKey)
+        if defaults.object(forKey: Self.autoInstallUpdatesDefaultsKey) == nil {
             self.autoInstallUpdates = true
         } else {
-            self.autoInstallUpdates = UserDefaults.standard.bool(forKey: Self.autoInstallUpdatesDefaultsKey)
+            self.autoInstallUpdates = defaults.bool(forKey: Self.autoInstallUpdatesDefaultsKey)
         }
-        let savedAnnouncements = UserDefaults.standard.stringArray(forKey: Self.dismissedAnnouncementsDefaultsKey) ?? []
+        let savedAnnouncements = defaults.stringArray(forKey: Self.dismissedAnnouncementsDefaultsKey) ?? []
         self.dismissedAnnouncementIDs = Set(savedAnnouncements)
         self.transport = transport
         self.daemonManager = daemonManager
@@ -120,21 +134,25 @@ public final class AppStore {
         return pending
     }
 
-    public func dismissAnnouncement(_ ann: AnnouncementInfo, persistDefaults: UserDefaults = .standard) {
+    public func dismissAnnouncement(_ ann: AnnouncementInfo, persistDefaults: UserDefaults? = nil) {
         sessionDismissedAnnouncementIDs.insert(ann.id)
         if ann.once {
             dismissedAnnouncementIDs.insert(ann.id)
-            persistDefaults.set(Array(dismissedAnnouncementIDs).sorted(), forKey: Self.dismissedAnnouncementsDefaultsKey)
+            (persistDefaults ?? defaults).set(Array(dismissedAnnouncementIDs).sorted(), forKey: Self.dismissedAnnouncementsDefaultsKey)
         }
         if activeAnnouncement?.id == ann.id {
             activeAnnouncement = nil
         }
     }
 
+    private var effectiveBundlePath: String {
+        bundlePath ?? Bundle.main.bundlePath
+    }
+
     public func setLaunchAtLogin(_ enabled: Bool) {
         launchAtLoginError = nil
         do {
-            try LaunchAgentManager.shared.syncCurrentApp(enabled: enabled)
+            try launchAgentManager.syncLaunchAgent(enabled: enabled, bundlePath: effectiveBundlePath)
             launchAtLogin = enabled
         } catch {
             launchAtLoginError = error.localizedDescription
@@ -143,10 +161,57 @@ public final class AppStore {
 
     public func syncLaunchAtLoginIfNeeded() {
         do {
-            try LaunchAgentManager.shared.syncCurrentApp(enabled: launchAtLogin)
+            try launchAgentManager.syncLaunchAgent(enabled: launchAtLogin, bundlePath: effectiveBundlePath)
         } catch {
             // Keep startup non-fatal; explicit toggle surfaces any write error.
         }
+    }
+
+    private func setStartupPropertiesWithoutPersisting(launchAtLogin nextLaunch: Bool, silentLaunch nextSilent: Bool) {
+        suppressStartupDefaultsPersistence = true
+        defer { suppressStartupDefaultsPersistence = false }
+        if launchAtLogin != nextLaunch {
+            launchAtLogin = nextLaunch
+        }
+        if silentLaunch != nextSilent {
+            silentLaunch = nextSilent
+        }
+    }
+
+    private func reconcileStartupPreferences(forBoundAccount bound: Bool) {
+        if bound {
+            applyPostSignInStartupDefaultsIfNeeded()
+        } else {
+            setStartupPropertiesWithoutPersisting(
+                launchAtLogin: LaunchPreferences.isLaunchAtLoginEnabled(defaults: defaults, hasBoundAccount: false),
+                silentLaunch: LaunchPreferences.isSilentLaunchEnabled(defaults: defaults, hasBoundAccount: false)
+            )
+            syncLaunchAtLoginIfNeeded()
+        }
+    }
+
+    private func applyPostSignInStartupDefaultsIfNeeded() {
+        var launchAtLoginAllowed = true
+        if !LaunchPreferences.hasExplicitLaunchAtLogin(defaults: defaults) {
+            launchAtLoginError = nil
+            do {
+                try launchAgentManager.syncLaunchAgent(enabled: true, bundlePath: effectiveBundlePath)
+            } catch {
+                launchAtLoginError = error.localizedDescription
+                launchAtLoginAllowed = false
+            }
+        } else {
+            syncLaunchAtLoginIfNeeded()
+        }
+
+        LaunchPreferences.enablePostSignInDefaultsIfUnset(
+            defaults: defaults,
+            allowLaunchAtLogin: launchAtLoginAllowed
+        )
+        setStartupPropertiesWithoutPersisting(
+            launchAtLogin: LaunchPreferences.isLaunchAtLoginEnabled(defaults: defaults, hasBoundAccount: launchAtLoginAllowed),
+            silentLaunch: LaunchPreferences.isSilentLaunchEnabled(defaults: defaults, hasBoundAccount: true)
+        )
     }
 
     public var hasUpdateAttention: Bool {
@@ -304,6 +369,7 @@ public final class AppStore {
             let info = try await daemonManager.ensureRunning(transport: socketTransport, stub: stub)
             self.versionInfo = info
             self.state = try await transport.fetchState()
+            reconcileStartupPreferences(forBoundAccount: self.state?.account.bound ?? false)
             self.consecutivePollFailures = 0
             self.bootstrapPhase = .ready
             startPolling()
@@ -449,7 +515,11 @@ public final class AppStore {
             if let current = self.state, current.isSemanticallyEqual(to: snap) {
                 return
             }
+            let wasBound = self.isBound
             self.state = snap
+            if !wasBound && snap.account.bound {
+                applyPostSignInStartupDefaultsIfNeeded()
+            }
         } catch {
             consecutivePollFailures += 1
             if consecutivePollFailures >= 2 {
@@ -459,7 +529,11 @@ public final class AppStore {
                 if let info = try? await daemonManager.ensureRunning(transport: socketTransport, stub: stub) {
                     self.versionInfo = info
                     if let snap = try? await transport.fetchState() {
+                        let wasBound = self.isBound
                         self.state = snap
+                        if !wasBound && snap.account.bound {
+                            applyPostSignInStartupDefaultsIfNeeded()
+                        }
                     }
                 }
             }
@@ -499,7 +573,11 @@ public final class AppStore {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
         return await runAction {
-            self.state = try await self.transport.bindAccount(input: trimmed)
+            let snap = try await self.transport.bindAccount(input: trimmed)
+            self.state = snap
+            if snap.account.bound {
+                self.applyPostSignInStartupDefaultsIfNeeded()
+            }
         }
     }
 

@@ -35,14 +35,13 @@ struct PopoverHost: View {
                 Task { await store.handleOpenURL(url) }
             }
             appDelegate.onTerminate = { store.shutdown() }
-            appDelegate.isSilentLaunchEnabled = { store.silentLaunch }
+            appDelegate.isSilentLaunchEnabled = { store.silentLaunch && store.isBound }
             presentPendingAnnouncementIfNeeded()
         }
         .onChange(of: store.pendingAnnouncement) { _, _ in
             presentPendingAnnouncementIfNeeded()
         }
         .task {
-            store.syncLaunchAtLoginIfNeeded()
             await store.start()
             presentPendingAnnouncementIfNeeded()
         }

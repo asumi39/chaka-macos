@@ -36,7 +36,6 @@ struct MainWindowHost: View {
         }
         .task {
             wireDelegate()
-            store.syncLaunchAtLoginIfNeeded()
             await store.start()
             if !appDelegate.isAwaitingInitialSilentSuppression {
                 presentPendingAnnouncementIfNeeded()
@@ -62,9 +61,8 @@ struct MainWindowHost: View {
             Task { await store.handleOpenURL(url) }
         }
         appDelegate.onTerminate = { store.shutdown() }
-        appDelegate.isSilentLaunchEnabled = { store.silentLaunch }
+        appDelegate.isSilentLaunchEnabled = { store.silentLaunch && store.isBound }
         appDelegate.onLaunch = {
-            store.syncLaunchAtLoginIfNeeded()
             Task { await store.start() }
         }
     }

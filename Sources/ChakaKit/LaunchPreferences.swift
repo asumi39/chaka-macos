@@ -1,24 +1,52 @@
 import Foundation
 
-/// Default-enabled Launch at Login and Silent Launch preferences and LaunchAgent manager.
+/// Launch at Login and Silent Launch preferences (disabled before sign-in, auto-enabled after sign-in)
+/// and LaunchAgent manager.
 public enum LaunchPreferences {
     public static let launchAtLoginKey = "chaka.launchAtLogin"
     public static let silentLaunchKey = "chaka.silentLaunch"
     public static let launchAgentLabel = "xyz.asumi.chaka.login"
 
-    public static func boolValue(forKey key: String, defaults: UserDefaults = .standard, defaultValue: Bool = true) -> Bool {
+    public static func boolValue(forKey key: String, defaults: UserDefaults = .standard, defaultValue: Bool = false) -> Bool {
         if defaults.object(forKey: key) == nil {
             return defaultValue
         }
         return defaults.bool(forKey: key)
     }
 
-    public static func isLaunchAtLoginEnabled(defaults: UserDefaults = .standard) -> Bool {
-        boolValue(forKey: launchAtLoginKey, defaults: defaults, defaultValue: true)
+    public static func hasExplicitLaunchAtLogin(defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: launchAtLoginKey) != nil
     }
 
-    public static func isSilentLaunchEnabled(defaults: UserDefaults = .standard) -> Bool {
-        boolValue(forKey: silentLaunchKey, defaults: defaults, defaultValue: true)
+    public static func hasExplicitSilentLaunch(defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: silentLaunchKey) != nil
+    }
+
+    public static func isLaunchAtLoginEnabled(defaults: UserDefaults = .standard, hasBoundAccount: Bool = false) -> Bool {
+        boolValue(forKey: launchAtLoginKey, defaults: defaults, defaultValue: hasBoundAccount)
+    }
+
+    public static func isSilentLaunchEnabled(defaults: UserDefaults = .standard, hasBoundAccount: Bool = false) -> Bool {
+        boolValue(forKey: silentLaunchKey, defaults: defaults, defaultValue: hasBoundAccount)
+    }
+
+    /// Enables Launch at Login and Silent Launch after a successful sign-in only when unset.
+    /// Explicit user choices (true or false) are never overwritten.
+    @discardableResult
+    public static func enablePostSignInDefaultsIfUnset(
+        defaults: UserDefaults = .standard,
+        allowLaunchAtLogin: Bool = true
+    ) -> Bool {
+        var changed = false
+        if allowLaunchAtLogin && !hasExplicitLaunchAtLogin(defaults: defaults) {
+            defaults.set(true, forKey: launchAtLoginKey)
+            changed = true
+        }
+        if !hasExplicitSilentLaunch(defaults: defaults) {
+            defaults.set(true, forKey: silentLaunchKey)
+            changed = true
+        }
+        return changed
     }
 
     public static func hasPersistedAccount(dataDir: String = DaemonPaths.dataDir) -> Bool {
@@ -31,16 +59,14 @@ public enum LaunchPreferences {
         return !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// Returns true when the app should start silently in the menu bar without presenting the main window.
-    /// Brand-new installs without a bound account still open Sign-In once unless launched with `--silent`.
+    /// Returns true only when Silent Launch is enabled and an account is already bound on disk.
+    /// Ignores `--silent` when unbound or when Silent Launch is disabled so sign-in is always visible.
     public static func shouldStartSilently(
         arguments: [String] = CommandLine.arguments,
         silentLaunchEnabled: Bool,
         hasBoundAccountOnDisk: Bool
     ) -> Bool {
-        if arguments.contains("--silent") {
-            return true
-        }
+        _ = arguments
         return silentLaunchEnabled && hasBoundAccountOnDisk
     }
 }

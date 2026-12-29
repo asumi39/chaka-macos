@@ -15,10 +15,11 @@ final class ChakaAppDelegate: NSObject, NSApplicationDelegate {
     private var windowCloseObserver: NSObjectProtocol?
 
     override init() {
+        let hasBoundAccount = LaunchPreferences.hasPersistedAccount()
         let silent = LaunchPreferences.shouldStartSilently(
             arguments: CommandLine.arguments,
-            silentLaunchEnabled: LaunchPreferences.isSilentLaunchEnabled(),
-            hasBoundAccountOnDisk: LaunchPreferences.hasPersistedAccount()
+            silentLaunchEnabled: LaunchPreferences.isSilentLaunchEnabled(hasBoundAccount: hasBoundAccount),
+            hasBoundAccountOnDisk: hasBoundAccount
         )
         self.shouldStartSilently = silent
         self.isAwaitingInitialSilentSuppression = silent
