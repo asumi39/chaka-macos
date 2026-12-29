@@ -77,5 +77,5 @@ codesign --verify --deep --strict build/Chaka.app
 
 ## Current Status & Next Steps
 
-- **HEAD status**: `v0.1.0` prepared with post-sign-in startup preference auto-enable and `.github/workflows/ci.yml` (`macos-15`, `swift test`, DMG/ZIP packaging, `codesign` & checksum validation).
+- **HEAD status**: `v0.1.0` prepared with post-sign-in startup preference auto-enable and `.github/workflows/ci.yml` (`macos-15-intel` `arm64` cross-compile, `swift test`, DMG/ZIP packaging, `lipo`, `codesign` & checksum validation).
 - **Next steps**: Keep `ProtocolV1.swift`, `Localization.swift`, and `ChakaTheme.swift` aligned with `chaka-windows` and `chaka-core`; prepare shared SwiftUI views/tokens for `chaka-ios`.

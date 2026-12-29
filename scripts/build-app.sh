@@ -14,22 +14,28 @@ CONTENTS="$APP_DIR/Contents"
 
 VERSION="${CHAKA_VERSION:-0.1.0}"
 BUILD_NUMBER="${CHAKA_BUILD_NUMBER:-1}"
+ARCH="${CHAKA_ARCH:-$(uname -m)}"
+case "$ARCH" in
+  arm64)  GO_ARCH="arm64" ;;
+  x86_64) GO_ARCH="amd64" ;;
+  *) echo "Unsupported macOS arch: $ARCH" >&2; exit 1 ;;
+esac
 
-echo "==> Building chaka-daemon (mihomo v1.19.36 + with_gvisor, $MODE)..."
+echo "==> Building chaka-daemon (mihomo v1.19.36 + with_gvisor, $MODE, darwin/$GO_ARCH)..."
 mkdir -p "$CORE_DIR/bin"
 if [[ "$MODE" == "release" ]]; then
-  (cd "$CORE_DIR" && CGO_ENABLED=0 go build -tags with_gvisor -trimpath -ldflags "-s -w" -o bin/chaka-daemon ./cmd/chaka-daemon)
+  (cd "$CORE_DIR" && CGO_ENABLED=0 GOOS=darwin GOARCH="$GO_ARCH" go build -tags with_gvisor -trimpath -ldflags "-s -w" -o bin/chaka-daemon ./cmd/chaka-daemon)
 else
-  (cd "$CORE_DIR" && CGO_ENABLED=0 go build -tags with_gvisor -trimpath -o bin/chaka-daemon ./cmd/chaka-daemon)
+  (cd "$CORE_DIR" && CGO_ENABLED=0 GOOS=darwin GOARCH="$GO_ARCH" go build -tags with_gvisor -trimpath -o bin/chaka-daemon ./cmd/chaka-daemon)
 fi
 
-echo "==> Building ChakaMacOS ($MODE)..."
+echo "==> Building ChakaMacOS ($MODE, $ARCH)..."
 if [[ "$MODE" == "release" ]]; then
-  (cd "$REPO_DIR" && swift build -c release)
-  BIN_DIR="$REPO_DIR/.build/release"
+  (cd "$REPO_DIR" && swift build -c release --arch "$ARCH")
+  BIN_DIR="$(cd "$REPO_DIR" && swift build -c release --arch "$ARCH" --show-bin-path)"
 else
-  (cd "$REPO_DIR" && swift build)
-  BIN_DIR="$REPO_DIR/.build/debug"
+  (cd "$REPO_DIR" && swift build --arch "$ARCH")
+  BIN_DIR="$(cd "$REPO_DIR" && swift build --arch "$ARCH" --show-bin-path)"
 fi
 
 echo "==> Assembling $APP_DIR..."

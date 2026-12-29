@@ -23,11 +23,12 @@ permissions:
 env:
   CHAKA_VERSION: "0.1.0"
   CHAKA_BUILD_NUMBER: "1"
+  CHAKA_ARCH: "arm64"
 
 jobs:
   build:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_from_run_id == '' }}
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - name: Checkout chaka-macos
         uses: actions/checkout@v4
@@ -77,6 +78,15 @@ jobs:
             echo "CFBundleShortVersionString mismatch: expected ${CHAKA_VERSION}, got ${actual_ver}" >&2
             exit 1
           fi
+          for bin in build/Chaka.app/Contents/MacOS/ChakaMacOS build/Chaka.app/Contents/MacOS/chaka-daemon; do
+            archs="$(lipo -archs "$bin")"
+            echo "$bin -> $archs"
+            if [[ "$archs" != "${CHAKA_ARCH}" ]]; then
+              echo "Architecture mismatch for $bin: expected ${CHAKA_ARCH}, got ${archs}" >&2
+              exit 1
+            fi
+          done
+          test -d build/Chaka.app/Contents/Resources/ChakaMacOS_ChakaMacOS.bundle
           codesign --verify --deep --strict build/Chaka.app
           (cd dist && shasum -a 256 -c SHA256SUMS.txt)
           ls -lh dist/
