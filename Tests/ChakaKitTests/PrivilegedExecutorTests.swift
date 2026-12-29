@@ -53,7 +53,7 @@ final class PrivilegedExecutorTests: XCTestCase {
         XCTAssertTrue(script.contains("with prompt \"Install \\\"Chaka\\\" helper\\\\now please\""))
         XCTAssertTrue(script.contains("with administrator privileges"))
         XCTAssertTrue(script.contains("'/Applications/My App/ChakaServiceHelper'"))
-        XCTAssertTrue(script.contains("'/Users/o'\\''brien/Library/Application Support/Chaka'"))
+        XCTAssertTrue(script.contains("'/Users/o'\\\\''brien/Library/Application Support/Chaka'"))
     }
 
     func testMapAuthorizationError() {
