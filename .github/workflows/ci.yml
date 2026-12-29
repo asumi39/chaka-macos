@@ -50,6 +50,19 @@ jobs:
         working-directory: chaka-macos
         run: swift test
 
+      - name: Verify chaka-core version matches CHAKA_VERSION
+        run: |
+          set -euo pipefail
+          grep -qE "CoreVersion[[:space:]]*=[[:space:]]*\"${CHAKA_VERSION}\"" chaka-core/engine/engine.go || {
+            echo "chaka-core CoreVersion does not match ${CHAKA_VERSION}" >&2
+            exit 1
+          }
+          grep -qE "ClientVersion[[:space:]]*=[[:space:]]*\"${CHAKA_VERSION}\"" chaka-core/sub/client.go || {
+            echo "chaka-core ClientVersion does not match ${CHAKA_VERSION}" >&2
+            exit 1
+          }
+          echo "Verified chaka-core CoreVersion and ClientVersion == ${CHAKA_VERSION}"
+
       - name: Build and package Chaka.app
         working-directory: chaka-macos
         run: ./scripts/package-release.sh
