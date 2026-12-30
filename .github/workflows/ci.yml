@@ -16,6 +16,16 @@ on:
         required: false
         default: ''
         type: string
+      check_notary_history:
+        description: 'Only query Apple notarytool history/status (skips build and submission)'
+        required: false
+        default: false
+        type: boolean
+      notarize:
+        description: 'Run Apple notarization on workflow_dispatch builds'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -26,8 +36,61 @@ env:
   CHAKA_ARCH: "arm64"
 
 jobs:
+  notary-history:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.check_notary_history == true }}
+    runs-on: macos-26
+    steps:
+      - name: Query Apple notarytool history
+        env:
+          API_KEY_P8_B64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${API_KEY_P8_B64}" || -z "${API_KEY_ID}" || -z "${API_ISSUER_ID}" ]]; then
+            echo "App Store Connect API key secrets are missing." >&2
+            exit 1
+          fi
+          KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s' "$API_KEY_P8_B64" | base64 --decode > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          HIST_JSON="$RUNNER_TEMP/notary-history.json"
+          xcrun notarytool history \
+            --key "$KEY_PATH" \
+            --key-id "$API_KEY_ID" \
+            --issuer "$API_ISSUER_ID" \
+            --output-format json > "$HIST_JSON"
+          LATEST_INFO="$(python3 - "$HIST_JSON" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1], "r", encoding="utf-8"))
+          hist = data.get("history", [])
+          print(f"Total submissions returned: {len(hist)}", file=sys.stderr)
+          for item in hist[:10]:
+              print(
+                  f"{item.get('createdDate','')}  {item.get('status','')}  {item.get('id','')}  {item.get('name','')}",
+                  file=sys.stderr,
+              )
+          if hist:
+              print(f"{hist[0].get('id','')}|{hist[0].get('status','')}")
+          PY
+          )"
+          LATEST_ID="${LATEST_INFO%%|*}"
+          LATEST_STATUS="${LATEST_INFO#*|}"
+          if [[ -n "$LATEST_ID" && ( "$LATEST_STATUS" == "Invalid" || "$LATEST_STATUS" == "Rejected" ) ]]; then
+            echo "==> Fetching notarytool log for ${LATEST_ID} (${LATEST_STATUS})..."
+            xcrun notarytool log "$LATEST_ID" \
+              --key "$KEY_PATH" \
+              --key-id "$API_KEY_ID" \
+              --issuer "$API_ISSUER_ID" || true
+          fi
+          rm -f "$HIST_JSON"
+
+      - name: Clean up ASC API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/notary-history.json"
+
   build:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_from_run_id == '' }}
+    if: ${{ github.event_name != 'workflow_dispatch' || (inputs.publish_from_run_id == '' && inputs.check_notary_history != true) }}
     runs-on: macos-15-intel
     steps:
       - name: Checkout chaka-macos
@@ -129,6 +192,8 @@ jobs:
         working-directory: chaka-macos
         env:
           CHAKA_BUNDLE_ID: ${{ secrets.CHAKA_BUNDLE_ID || 'xyz.asumi.chaka' }}
+          CHAKA_SKIP_NOTARIZATION: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.notarize == true)) && '0' || '1' }}
+          CHAKA_NOTARY_TIMEOUT: "20m"
         run: ./scripts/package-release.sh
 
       - name: Validate bundle metadata, signature, LaunchDaemon plist, and checksums
@@ -186,7 +251,7 @@ jobs:
 
   release:
     needs: [build]
-    if: ${{ always() && ((startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.publish_from_run_id != '')) }}
+    if: ${{ always() && ((startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.publish_from_run_id != '' && inputs.check_notary_history != true)) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

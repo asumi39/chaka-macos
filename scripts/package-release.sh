@@ -56,28 +56,51 @@ submit_notary() {
     auth_args=(--keychain-profile "$APPLE_NOTARY_PROFILE")
   fi
 
-  local out_json
-  out_json="$(mktemp "${TMPDIR:-/tmp}/chaka-notary.XXXXXX.json")"
-  echo "==> Submitting $(basename "$target_file") for Apple notarization..."
+  local submit_json wait_json timeout_val
+  timeout_val="${CHAKA_NOTARY_TIMEOUT:-20m}"
+  submit_json="$(mktemp "${TMPDIR:-/tmp}/chaka-notary-submit.XXXXXX.json")"
+  wait_json="$(mktemp "${TMPDIR:-/tmp}/chaka-notary-wait.XXXXXX.json")"
+  echo "==> Submitting $(basename "$target_file") to Apple Notary Service..."
   set +e
-  xcrun notarytool submit "$target_file" "${auth_args[@]}" --wait --output-format json > "$out_json"
-  local rc=$?
+  xcrun notarytool submit "$target_file" "${auth_args[@]}" --output-format json > "$submit_json"
+  local submit_rc=$?
   set -e
 
-  local status submission_id
-  status="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("status",""))' "$out_json" 2>/dev/null || true)"
-  submission_id="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("id",""))' "$out_json" 2>/dev/null || true)"
-  cat "$out_json"
-  rm -f "$out_json"
-
-  if [[ "$rc" -ne 0 || "$status" != "Accepted" ]]; then
-    echo "Notarization failed for $(basename "$target_file") (rc=$rc, status=${status:-unknown})" >&2
-    if [[ -n "$submission_id" ]]; then
-      echo "==> Fetching notarization log for ${submission_id}..." >&2
-      xcrun notarytool log "$submission_id" "${auth_args[@]}" >&2 || true
-    fi
+  local submission_id
+  submission_id="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("id",""))' "$submit_json" 2>/dev/null || true)"
+  cat "$submit_json"
+  rm -f "$submit_json"
+  if [[ "$submit_rc" -ne 0 || -z "$submission_id" ]]; then
+    rm -f "$wait_json"
+    echo "Failed to submit $(basename "$target_file") for notarization (rc=$submit_rc)" >&2
     exit 1
   fi
+  echo "==> Submitted $(basename "$target_file") to Apple Notary Service (submission_id=${submission_id})"
+
+  echo "==> Waiting for notarization ${submission_id} (timeout=${timeout_val})..."
+  set +e
+  xcrun notarytool wait "$submission_id" "${auth_args[@]}" --timeout "$timeout_val" --output-format json > "$wait_json"
+  local wait_rc=$?
+  set -e
+
+  local status
+  status="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("status",""))' "$wait_json" 2>/dev/null || true)"
+  cat "$wait_json"
+  rm -f "$wait_json"
+
+  if [[ "$wait_rc" -eq 0 && "$status" == "Accepted" ]]; then
+    return 0
+  fi
+
+  if [[ "$status" == "In Progress" || -z "$status" ]]; then
+    echo "Notarization still in progress for submission_id=${submission_id} (rc=$wait_rc, status=${status:-timeout}). Apple may hold a new Developer ID team's first submission for additional review; check status with notarytool history/info before resubmitting." >&2
+    exit 1
+  fi
+
+  echo "Notarization failed for $(basename "$target_file") (submission_id=${submission_id}, rc=$wait_rc, status=${status})" >&2
+  echo "==> Fetching notarization log for ${submission_id}..." >&2
+  xcrun notarytool log "$submission_id" "${auth_args[@]}" >&2 || true
+  exit 1
 }
 
 CHAKA_VERSION="$VERSION" CHAKA_BUILD_NUMBER="$BUILD_NUMBER" CHAKA_ARCH="$ARCH" "$SCRIPT_DIR/build-app.sh" --release
@@ -90,23 +113,6 @@ NOTARIZED="false"
 if [[ -n "$SIGN_IDENTITY" ]]; then
   SIGNED="true"
 fi
-
-if [[ -n "$SIGN_IDENTITY" && "${CHAKA_SKIP_NOTARIZATION:-0}" != "1" ]] && has_notary_creds; then
-  TMP_APP_ZIP="$(mktemp "${TMPDIR:-/tmp}/chaka-notary-app.XXXXXX.zip")"
-  trap 'rm -f "$TMP_APP_ZIP"' EXIT
-  echo "==> Creating temporary zip for app notarization..."
-  ditto -c -k --keepParent "$APP_DIR" "$TMP_APP_ZIP"
-  submit_notary "$TMP_APP_ZIP"
-  rm -f "$TMP_APP_ZIP"
-
-  echo "==> Stapling notarization ticket to $APP_DIR..."
-  xcrun stapler staple "$APP_DIR"
-  xcrun stapler validate "$APP_DIR"
-  NOTARIZED="true"
-fi
-
-echo "==> Creating $ZIP_PATH..."
-ditto -c -k --keepParent "$APP_DIR" "$ZIP_PATH"
 
 echo "==> Creating $DMG_PATH..."
 STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/chaka-dmg.XXXXXX")"
@@ -137,15 +143,21 @@ if [[ -n "$SIGN_IDENTITY" ]]; then
   codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG_PATH"
 fi
 
-if [[ "$NOTARIZED" == "true" ]]; then
+if [[ -n "$SIGN_IDENTITY" && "${CHAKA_SKIP_NOTARIZATION:-0}" != "1" ]] && has_notary_creds; then
   submit_notary "$DMG_PATH"
-  echo "==> Stapling notarization ticket to $DMG_PATH..."
+  echo "==> Stapling notarization tickets to DMG and app bundle..."
   xcrun stapler staple "$DMG_PATH"
   xcrun stapler validate "$DMG_PATH"
+  xcrun stapler staple "$APP_DIR"
+  xcrun stapler validate "$APP_DIR"
   echo "==> Verifying Gatekeeper assessment..."
   spctl --assess --type execute --verbose=4 "$APP_DIR"
   spctl --assess --type open --context context:primary-signature --verbose=4 "$DMG_PATH"
+  NOTARIZED="true"
 fi
+
+echo "==> Creating $ZIP_PATH..."
+ditto -c -k --keepParent "$APP_DIR" "$ZIP_PATH"
 
 echo "==> Generating SHA256SUMS.txt..."
 (cd "$DIST_DIR" && shasum -a 256 "$DMG_NAME" "$ZIP_NAME" > SHA256SUMS.txt)
