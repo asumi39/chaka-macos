@@ -8,12 +8,12 @@
 
 | Repository | Visibility | Stack | Status |
 | --- | --- | --- | --- |
-| `asumi39/chaka-core` | Public (MIT) | Go 1.24 · `mihomo v1.19.36` · `sing-tun@v0.4.30` | **Production · `v0.1.3`** |
-| `asumi39/chaka-macos` | Public (MIT) | SwiftPM · SwiftUI · AppKit · WKWebView | **Production · `v0.1.4` (`main`)** |
-| `asumi39/chaka-windows` | Public (MIT) | .NET 8 · WinUI 3 (`ARM64` + `x64`) · WebView2 · Inno Setup 6 | **Preview · `v0.1.1`** |
-| `asumi39/chaka-linux` | Public (MIT) | Rust · GTK4 / Libadwaita · systemd | Scaffold |
-| `asumi39/chaka-android` | Public (MIT) | Kotlin · Jetpack Compose · VpnService | **Preview · `v0.1.0`** |
-| `asumi39/chaka-ios` | Public (MIT) | SwiftUI · `NEPacketTunnelProvider` | **Preview · `v0.1.0`** |
+| `asumi39/chaka-core` | Public (MIT) | Go 1.24 · `mihomo v1.19.36` · `sing-tun@v0.4.30` | **Production · `v0.2.0`** |
+| `asumi39/chaka-macos` | Public (MIT) | SwiftPM · SwiftUI · AppKit · WKWebView | **Production · `v0.2.0`** |
+| `asumi39/chaka-windows` | Public (MIT) | .NET 8 · WinUI 3 (`ARM64` + `x64`) · WebView2 · Inno Setup 6 | **Preview · `v0.2.0`** |
+| `asumi39/chaka-linux` | Public (MIT) | Rust · GTK4 / Libadwaita · systemd | Preview · `v0.2.0` |
+| `asumi39/chaka-android` | Public (MIT) | Kotlin · Jetpack Compose · VpnService | **Preview · `v0.2.0`** |
+| `asumi39/chaka-ios` | Public (MIT) | SwiftUI · `NEPacketTunnelProvider` | **Preview · `v0.2.0`** |
 
 ## Shared Product Principles & Non-Negotiable Invariants
 
@@ -82,5 +82,5 @@ codesign --verify --deep --strict build/Chaka.app
 
 ## Current Status & Next Steps
 
-- **HEAD status**: `0.1.4` on `main` (paired with `chaka-core v0.1.3`) — adds dynamic `AppIdentity` bundle/Team ID resolution (zero hardcoded private prefixes), modern `SMAppService.daemon` bundled LaunchDaemon registration (`Contents/Library/LaunchDaemons/*.kernel.plist`) with Login Items approval UX and legacy plist migration, inside-out Developer ID + Hardened Runtime signing, Apple `notarytool` submission + stapling + `spctl` checks in `scripts/build-app.sh` / `scripts/package-release.sh` / `.github/workflows/ci.yml` (gracefully falling back to ad-hoc when signing secrets are absent), and `.env.signing.local.example`.
-- **Next steps**: Configure Developer ID + ASC API Key + custom `CHAKA_BUNDLE_ID` secrets in GitHub Actions, then tag `v0.1.4` to publish the first notarized build. Keep `ProtocolV1.swift`, `Localization.swift`, and `ChakaTheme.swift` aligned with `chaka-windows` and `chaka-core`.
+- **HEAD status**: `0.2.0` (build `6`) on `main` (paired with `chaka-core v0.2.0`, `HelperVersion 1.4`) — adds hidden real-time Debug Console (`Cmd+Option+D` or 5-tap version label in Settings → Updates) streaming redacted `core`, `mihomo`, privileged `helper`, and `client` logs with live `RuntimeStats`, pause/resume, level/source/search filters, dynamic core log level, copy, and clear.
+- **Next steps**: Verify `v0.2.0` release build and keep `ProtocolV1.swift`, `Localization.swift`, and `ChakaTheme.swift` aligned across platforms.

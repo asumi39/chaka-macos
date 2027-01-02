@@ -22,6 +22,7 @@ public final class AppStore {
     public var bootstrapPhase: BootstrapPhase = .loading
     public var state: StateSnapshot?
     public var versionInfo: VersionInfo?
+    public let clientLogs = ClientLogBuffer()
     public var delays: [String: Int] = [:]
     public var isBootstrapping = false
     public var isBusy = false
@@ -247,7 +248,7 @@ public final class AppStore {
         if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, !v.isEmpty {
             return v
         }
-        return "0.1.4"
+        return "0.2.0"
     }
 
     public func openLoginItemsSettings() {
@@ -1013,13 +1014,35 @@ public final class AppStore {
             try await body()
             return true
         } catch let err as RPCError {
+            self.clientLogs.append(level: "error", message: "rpc \(err.code): \(err.message)")
             self.errorMessage = localizedRPCErrorMessage(err)
             self.retryAction = retry
             return false
         } catch {
+            self.clientLogs.append(level: "error", message: error.localizedDescription)
             self.errorMessage = error.localizedDescription
             self.retryAction = retry
             return false
+        }
+    }
+
+    public func tailLogs(afterSeq: UInt64 = 0, limit: Int = 200) async -> LogsResult? {
+        try? await transport.tailLogs(afterSeq: afterSeq, limit: limit)
+    }
+
+    public func clearAllLogs() async {
+        clientLogs.clear()
+        _ = try? await transport.clearLogs()
+    }
+
+    public func setCoreLogLevel(_ level: String) async -> String? {
+        do {
+            let res = try await transport.setLogLevel(level)
+            clientLogs.append(level: "info", message: "core log level set to \(res.logLevel)")
+            return res.logLevel
+        } catch {
+            clientLogs.append(level: "warn", message: "setLogLevel(\(level)) failed: \(error.localizedDescription)")
+            return nil
         }
     }
 

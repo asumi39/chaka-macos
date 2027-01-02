@@ -100,6 +100,18 @@ public extension CoreTransport {
     func setUpdateConfig(_ params: SetUpdateConfigParams) async throws -> UpdateInfo {
         try await call(method: "update.setConfig", params: params)
     }
+
+    func tailLogs(afterSeq: UInt64 = 0, limit: Int = 200, level: String? = nil, source: String? = nil) async throws -> LogsResult {
+        try await call(method: "logs.tail", params: LogsTailParams(afterSeq: afterSeq, limit: limit, level: level, source: source))
+    }
+
+    func clearLogs() async throws -> OKResult {
+        try await call(method: "logs.clear", params: EmptyParams?.none)
+    }
+
+    func setLogLevel(_ level: String) async throws -> LogLevelResult {
+        try await call(method: "logs.setLevel", params: LogsSetLevelParams(level: level))
+    }
 }
 
 /// Phase 1 POSIX Unix domain socket JSON-RPC v1 transport talking to `chaka-daemon`.

@@ -27,8 +27,8 @@ if [[ -f "$REPO_DIR/.env.signing.local" ]]; then
   done < "$REPO_DIR/.env.signing.local"
 fi
 
-VERSION="${CHAKA_VERSION:-0.1.4}"
-BUILD_NUMBER="${CHAKA_BUILD_NUMBER:-5}"
+VERSION="${CHAKA_VERSION:-0.2.0}"
+BUILD_NUMBER="${CHAKA_BUILD_NUMBER:-6}"
 ARCH="${CHAKA_ARCH:-$(uname -m)}"
 SIGN_IDENTITY="${APPLE_SIGN_IDENTITY:-}"
 

@@ -282,6 +282,21 @@ public struct L10n: Sendable {
         case helperApprovalNeededSubtitle
         case helperMigrationPrompt
 
+        // Debug Console
+        case debugConsoleTitle
+        case debugLive
+        case debugPaused
+        case debugPause
+        case debugResume
+        case debugClear
+        case debugCopyLogs
+        case debugCopied
+        case debugSearchPlaceholder
+        case debugAllLevels
+        case debugAllSources
+        case debugLogLevel
+        case debugNoLogs
+
         // Regions & protocol subtitles
         case regionUSDirect
         case regionJPDirect
@@ -561,6 +576,20 @@ public struct L10n: Sendable {
         .helperApprovalNeededSubtitle: "Approve the background item in System Settings to finish enabling TUN routing.",
         .helperMigrationPrompt: "Chaka needs administrator permission once to migrate its legacy network routing service.",
 
+        .debugConsoleTitle: "Debug Console",
+        .debugLive: "Live",
+        .debugPaused: "Paused",
+        .debugPause: "Pause",
+        .debugResume: "Resume",
+        .debugClear: "Clear",
+        .debugCopyLogs: "Copy",
+        .debugCopied: "Copied",
+        .debugSearchPlaceholder: "Filter logs…",
+        .debugAllLevels: "All",
+        .debugAllSources: "All sources",
+        .debugLogLevel: "Core level",
+        .debugNoLogs: "No log entries yet",
+
         .regionUSDirect: "United States",
         .regionJPDirect: "Japan",
         .regionJPResidential: "Japan Residential",
@@ -786,6 +815,20 @@ public struct L10n: Sendable {
         .helperApprovalNeededSubtitle: "请在系统设置中批准后台项目以完成启用全局接管。",
         .helperMigrationPrompt: "Chaka 需要一次管理员权限以迁移旧版网络接管服务。",
 
+        .debugConsoleTitle: "除错控制台",
+        .debugLive: "实时",
+        .debugPaused: "已暂停",
+        .debugPause: "暂停",
+        .debugResume: "继续",
+        .debugClear: "清空",
+        .debugCopyLogs: "复制",
+        .debugCopied: "已复制",
+        .debugSearchPlaceholder: "筛选日志…",
+        .debugAllLevels: "全部",
+        .debugAllSources: "全部来源",
+        .debugLogLevel: "内核级别",
+        .debugNoLogs: "暂无日志记录",
+
         .regionUSDirect: "美国",
         .regionJPDirect: "日本",
         .regionJPResidential: "日本家宽",
@@ -1010,6 +1053,20 @@ public struct L10n: Sendable {
         .openLoginItemsSettings: "開啟登入項目",
         .helperApprovalNeededSubtitle: "請在系統設定中核准背景項目以完成啟用全域接管。",
         .helperMigrationPrompt: "Chaka 需要一次管理員權限以遷移舊版網路接管服務。",
+
+        .debugConsoleTitle: "除錯主控台",
+        .debugLive: "即時",
+        .debugPaused: "已暫停",
+        .debugPause: "暫停",
+        .debugResume: "繼續",
+        .debugClear: "清除",
+        .debugCopyLogs: "複製",
+        .debugCopied: "已複製",
+        .debugSearchPlaceholder: "篩選日誌…",
+        .debugAllLevels: "全部",
+        .debugAllSources: "全部來源",
+        .debugLogLevel: "核心層級",
+        .debugNoLogs: "暫無日誌記錄",
 
         .regionUSDirect: "美國",
         .regionJPDirect: "日本",

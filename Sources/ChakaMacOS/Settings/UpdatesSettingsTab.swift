@@ -5,8 +5,10 @@ import SwiftUI
 struct UpdatesSettingsTab: View {
     let store: AppStore
 
+    @Environment(\.openWindow) private var openWindow
     @State private var autoCheckDraft = true
     @State private var autoInstallDraft = true
+    @State private var versionTapTimestamps: [Date] = []
 
     private var l10n: L10n { store.l10n }
 
@@ -20,11 +22,13 @@ struct UpdatesSettingsTab: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 10) {
                         ChakanaEmblem(trayState: .proxy, size: 24)
+                            .onTapGesture { handleVersionTap() }
 
                         HStack(spacing: 8) {
                             Text("Chaka v\(store.appVersion)")
                                 .font(ChakaFont.metaStrong.monospacedDigit())
                                 .foregroundStyle(ChakaTheme.porcelain)
+                                .onTapGesture { handleVersionTap() }
                             StatusPill(text: statusBadgeText(info), tint: statusTint(info))
                         }
 
@@ -225,6 +229,17 @@ struct UpdatesSettingsTab: View {
         case .updateAvailable: return ChakaTheme.cobaltBright
         case .upToDate: return ChakaTheme.positive
         case .unconfigured: return ChakaTheme.faint
+        }
+    }
+
+    private func handleVersionTap() {
+        let now = Date()
+        versionTapTimestamps = versionTapTimestamps.filter { now.timeIntervalSince($0) <= 3.0 }
+        versionTapTimestamps.append(now)
+        if versionTapTimestamps.count >= 5 {
+            versionTapTimestamps.removeAll()
+            openWindow(id: "debug-console")
+            NSApp.activate(ignoringOtherApps: true)
         }
     }
 }

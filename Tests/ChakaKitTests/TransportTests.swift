@@ -270,4 +270,48 @@ final class TransportTests: XCTestCase {
         XCTAssertTrue(DaemonSocketTransport.sendKernelStopSync(socketPath: sockPath, timeoutSeconds: 2))
         wait(for: [ready], timeout: 3.0)
     }
+
+    func testLogsResultDecodesAndClientLogBufferWraps() throws {
+        let json = """
+        {
+          "entries": [
+            { "seq": 1, "time": "2027-01-02T15:30:00.000Z", "level": "info", "source": "core", "message": "started" }
+          ],
+          "nextSeq": 1,
+          "logLevel": "info",
+          "stats": {
+            "coreVersion": "0.2.0",
+            "goos": "darwin",
+            "goarch": "arm64",
+            "pid": 1234,
+            "uptimeSeconds": 10,
+            "heapAllocBytes": 1048576,
+            "heapSysBytes": 4194304,
+            "numGC": 3,
+            "goroutines": 12,
+            "gomaxprocs": 4,
+            "uploadBytes": 100,
+            "downloadBytes": 200,
+            "connections": 2,
+            "mobileMode": false
+          }
+        }
+        """
+        let res = try JSONDecoder().decode(LogsResult.self, from: Data(json.utf8))
+        XCTAssertEqual(res.entries?.count, 1)
+        XCTAssertEqual(res.entries?.first?.source, "core")
+        XCTAssertEqual(res.stats?.coreVersion, "0.2.0")
+        XCTAssertEqual(res.stats?.pid, 1234)
+
+        let buf = ClientLogBuffer(capacity: 3)
+        buf.append(level: "info", message: "a")
+        buf.append(level: "warn", message: "b")
+        buf.append(level: "error", message: "c")
+        buf.append(level: "debug", message: "d")
+        let snap = buf.snapshot()
+        XCTAssertEqual(snap.map(\.message), ["b", "c", "d"])
+        XCTAssertEqual(snap.first?.source, "client")
+        buf.clear()
+        XCTAssertTrue(buf.snapshot().isEmpty)
+    }
 }

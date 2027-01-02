@@ -567,3 +567,69 @@ public enum ByteFormat {
         return idx == 0 ? "\(Int(scaled)) B" : String(format: "%.1f %@", scaled, units[idx])
     }
 }
+
+public struct LogEntry: Codable, Identifiable, Sendable, Equatable {
+    public let seq: UInt64
+    public let time: String
+    public let level: String
+    public let source: String
+    public let message: String
+
+    public var id: String { "\(source)-\(seq)-\(time)" }
+
+    public init(seq: UInt64, time: String, level: String, source: String, message: String) {
+        self.seq = seq
+        self.time = time
+        self.level = level
+        self.source = source
+        self.message = message
+    }
+}
+
+public struct LogsTailParams: Encodable, Sendable {
+    public let afterSeq: UInt64?
+    public let limit: Int?
+    public let level: String?
+    public let source: String?
+
+    public init(afterSeq: UInt64? = nil, limit: Int? = nil, level: String? = nil, source: String? = nil) {
+        self.afterSeq = afterSeq
+        self.limit = limit
+        self.level = level
+        self.source = source
+    }
+}
+
+public struct LogsSetLevelParams: Encodable, Sendable {
+    public let level: String
+    public init(level: String) { self.level = level }
+}
+
+public struct LogLevelResult: Decodable, Sendable {
+    public let logLevel: String
+}
+
+public struct RuntimeStats: Codable, Sendable, Equatable {
+    public let coreVersion: String
+    public let goos: String
+    public let goarch: String
+    public let pid: Int
+    public let uptimeSeconds: Int64
+    public let heapAllocBytes: Int64
+    public let heapSysBytes: Int64
+    public let numGC: Int64
+    public let goroutines: Int64
+    public let gomaxprocs: Int64
+    public let uploadBytes: Int64
+    public let downloadBytes: Int64
+    public let connections: Int64
+    public let mobileMode: Bool
+}
+
+public struct LogsResult: Codable, Sendable, Equatable {
+    public let entries: [LogEntry]?
+    public let nextSeq: UInt64
+    public let dropped: UInt64?
+    public let logLevel: String
+    public let stats: RuntimeStats?
+}

@@ -11,8 +11,11 @@ struct ChakaApp: App {
         let l10n = store.l10n
 
         Window("Chaka", id: "main") {
-            MainWindowHost(store: store, appDelegate: appDelegate)
-                .frame(minWidth: 380, idealWidth: 396, maxWidth: 450, minHeight: 620, idealHeight: 640, maxHeight: 900)
+            ZStack {
+                MainWindowHost(store: store, appDelegate: appDelegate)
+                HiddenDebugShortcut(appDelegate: appDelegate)
+            }
+            .frame(minWidth: 380, idealWidth: 396, maxWidth: 450, minHeight: 620, idealHeight: 640, maxHeight: 900)
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
@@ -59,8 +62,11 @@ struct ChakaApp: App {
         }
 
         Window(l10n.text(.settings), id: "settings") {
-            SettingsWindowView(store: store, appDelegate: appDelegate)
-                .frame(minWidth: 460, idealWidth: 480, maxWidth: 540, minHeight: 420, idealHeight: 450, maxHeight: 620)
+            ZStack {
+                SettingsWindowView(store: store, appDelegate: appDelegate)
+                HiddenDebugShortcut(appDelegate: appDelegate)
+            }
+            .frame(minWidth: 460, idealWidth: 480, maxWidth: 540, minHeight: 420, idealHeight: 450, maxHeight: 620)
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
@@ -84,6 +90,13 @@ struct ChakaApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .defaultSize(width: 460, height: 540)
+
+        Window(l10n.text(.debugConsoleTitle), id: "debug-console") {
+            DebugConsoleWindowView(store: store)
+                .frame(minWidth: 680, idealWidth: 780, minHeight: 440, idealHeight: 540)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 780, height: 540)
 
         // Menu bar popover sharing ChakaSurface with zero embedded sheets.
         MenuBarExtra {
@@ -109,5 +122,22 @@ private struct SettingsCommandButton: View {
             appDelegate.activateApp()
         }
         .keyboardShortcut(",", modifiers: .command)
+    }
+}
+
+private struct HiddenDebugShortcut: View {
+    let appDelegate: ChakaAppDelegate
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("") {
+            openWindow(id: "debug-console")
+            appDelegate.activateApp()
+        }
+        .keyboardShortcut("d", modifiers: [.command, .option])
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

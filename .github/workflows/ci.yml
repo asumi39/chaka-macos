@@ -31,8 +31,8 @@ permissions:
   contents: read
 
 env:
-  CHAKA_VERSION: "0.1.4"
-  CHAKA_BUILD_NUMBER: "5"
+  CHAKA_VERSION: "0.2.0"
+  CHAKA_BUILD_NUMBER: "6"
   CHAKA_ARCH: "arm64"
 
 jobs:
@@ -354,10 +354,9 @@ jobs:
 
           ## Highlights
 
-          - **Release `v{ver}`** (pairs with `chaka-core` `0.1.x` / `v0.1.3`).
-          - **Apple `SMAppService.daemon` support**: Developer ID signed builds register the bundled privileged TUN helper via `SMAppService.daemon` (`Contents/Library/LaunchDaemons/*.kernel.plist`), with Login Items approval UX and automatic cleanup of legacy LaunchDaemons on upgrade.
-          - **Developer ID signing & notarization pipeline**: Supports inside-out Hardened Runtime signing, `notarytool` submission, stapling, and Gatekeeper assessment in both CI and local builds.
-          - **Dynamic bundle & Team ID validation**: Parameterized bundle identifiers (zero hardcoded private prefixes) with Team ID verification during in-app updates.
+          - **Release `v{ver}`** (synchronized `0.2.x` feature release paired with `chaka-core` `v0.2.0`, `HelperVersion 1.4`).
+          - **Hidden real-time Debug Console**: Open by clicking `Chaka v{ver}` 5 times within 3 seconds in Settings → Updates, or via `Cmd+Option+D`. Streams redacted `core`, `mihomo`, privileged `helper`, and local `client` logs every second with live `RuntimeStats`, pause/resume, level/source/search filters, dynamic core log level control, copy, and clear.
+          - **SMAppService.daemon & notarization pipeline**: Retains Developer ID + Hardened Runtime signing, `notarytool` submission, stapling, Gatekeeper checks, and dynamic bundle/Team ID validation (zero hardcoded private prefixes).
 
           {signing_section}
 
